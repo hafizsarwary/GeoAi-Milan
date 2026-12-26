@@ -7,3 +7,7 @@ export {default as clip} from 'polygon-clipping';
 export {VectorTile} from '@mapbox/vector-tile';
 export {PbfReader as Pbf} from 'pbf';
 export {default as earcut} from 'earcut';
+
+// The city worker, bundled as text:
+//   npx esbuild pipeline/city-worker.js --bundle --minify --format=iife --outfile=city-worker.min.js
+//   node -e "const f=require('fs');f.writeFileSync('vendor/city-worker.js','window.CITY_WORKER='+JSON.stringify(f.readFileSync('city-worker.min.js','utf8'))+';\n')"

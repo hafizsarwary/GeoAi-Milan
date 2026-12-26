@@ -3,7 +3,7 @@
 Run:   pip install geopandas tippecanoe
        python pipeline/build_city.py path/to/UN_VOL.shp
 Source: https://dati.comune.milano.it/dataset/6c60b571-5143-4a1b-a125-23b062da474a
-Writes data/*.js, data/coverage.js and pipeline/city_report.txt.
+Writes data/city/*.js, data/coverage.js and pipeline/city_report.txt.
 Data: Comune di Milano, DBT 2020. Licence of this script: MIT
 """
 import base64
@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections import defaultdict
 from pathlib import Path
 
 import geopandas as gpd
@@ -66,16 +65,10 @@ def coverage(r):
     return gpd.GeoSeries([MultiPolygon(parts)], crs=METRIC).to_crs("EPSG:4326").iloc[0]
 
 
-def write_js(name, tiles):
-    """Pack tiles as: JSON index, newline, tile bytes. Gzip, then base64."""
-    index, body, pos = {}, [], 0
-    for key, data in sorted(tiles.items()):
-        index[key] = [pos, len(data)]
-        body.append(data)
-        pos += len(data)
-    raw = json.dumps(index, separators=(",", ":")).encode() + b"\n" + b"".join(body)
-    text = base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode()
-    (ROOT / "data" / f"{name}.js").write_text(f'dbtPack("{name}","{text}");\n', encoding="ascii")
+def write_js(name, data):
+    """One tile: gzip, then base64, in a small script file."""
+    text = base64.b64encode(gzip.compress(data, 9, mtime=0)).decode()
+    (ROOT / "data" / "city" / f"{name}.js").write_text(f'dbtPack("{name}","{text}");\n', encoding="ascii")
 
 
 def main():
@@ -88,8 +81,8 @@ def main():
     out["h"], out["b"] = out.h.round(2), out.b.round(2)
     out["top"] = (out.b + out.h).round(2)
 
-    shutil.rmtree(ROOT / "data", ignore_errors=True)
-    (ROOT / "data").mkdir()
+    shutil.rmtree(ROOT / "data" / "city", ignore_errors=True)
+    (ROOT / "data" / "city").mkdir(parents=True)
     cover = coverage(out)
     w = out.to_crs("EPSG:4326")
     with tempfile.TemporaryDirectory() as tmp:
@@ -104,21 +97,17 @@ def main():
         subprocess.run(["tippecanoe", "-q", "-e", str(dst), "-l", "dbt", "-Z11", "-z15",
                         "--full-detail=13", "--low-detail=12", "-pf", "-pk", "-pC", "-pt",
                         "--simplify-only-low-zooms", str(src)], check=True)
-        packs = defaultdict(dict)
-        for p in dst.glob("*/*/*.pbf"):
-            z, x, y = int(p.parts[-3]), int(p.parts[-2]), int(p.stem)
-            name = "overview" if z < 13 else f"{x >> (z - 13)}_{y >> (z - 13)}"
-            packs[name][f"{z}/{x}/{y}"] = p.read_bytes()
-    for name, tiles in packs.items():
-        write_js(name, tiles)
+        tiles = {"_".join([*q.parts[-3:-1], q.stem]): q.read_bytes() for q in dst.glob("*/*/*.pbf")}
+    for name, data in tiles.items():
+        write_js(name, data)
     outline = [[[round(x, 6), round(y, 6)] for x, y in p.exterior.coords] for p in cover.geoms]
-    meta = {"units": len(out), "uncertain": int(out.c.sum()), "packs": sorted(packs),
+    meta = {"units": len(out), "uncertain": int(out.c.sum()), "tiles": sorted(tiles),
             "bounds": [round(v, 5) for v in w.total_bounds],
             "area": {"type": "MultiPolygon", "coordinates": [[c] for c in outline]}}
     (ROOT / "data" / "coverage.js").write_text(
         "window.DBT_META=" + json.dumps(meta, separators=(",", ":")) + ";\n", encoding="ascii")
 
-    size = sum(p.stat().st_size for p in (ROOT / "data").iterdir()) / 1e6
+    size = sum(p.stat().st_size for p in (ROOT / "data" / "city").iterdir()) / 1e6
     agree = int((out.c == 0).sum())
     text = "\n".join([
         "GeoAI Milano city report", "",
@@ -132,7 +121,7 @@ def main():
         f"Portico openings recovered: {int(out.portico.sum())}, median opening {out[out.portico].b.median():.1f} m",
         f"Ground taken from the nearest unit further than 10 m away: {far}",
         f"Height median / max: {out.h.median():.1f} / {out.h.max():.1f} m",
-        f"Files: {len(packs) + 1}, {size:.1f} MB; coverage outline points: {sum(map(len, outline))}",
+        f"Files: {len(tiles)}, {size:.1f} MB; coverage outline points: {sum(map(len, outline))}",
         "", "Data: Comune di Milano, DBT 2020"])
     (ROOT / "pipeline" / "city_report.txt").write_text(text + "\n", encoding="utf-8")
     print(text)

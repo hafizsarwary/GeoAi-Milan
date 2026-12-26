@@ -5,85 +5,39 @@
 'use strict';
 const City = (() => {
   const STRIDE = 20, KEEP = 60, SUN = [-0.45, 0.6, 0.66];     // light from the south-west; y points south
-  let map, readTile, gl, walls, shade, ground, on = false, looks = null, selected = -1;
+  let map, readTile, gl, walls, shade, ground, picker, on = false, looks = null, selected = -1;
   let hidden = new Set(), rest = [], tiles = new Map(), wanted = [], version = 0, frame = null, plane = null;
   const saved = [];
 
   // ---- One tile becomes one mesh ----
-  const pause = () => new Promise(r => setTimeout(r));
-  const key = p => (p[0] + 40000) * 100000 + p[1] + 40000;
-
-  function split(rings) {                 // outer rings turn one way, holes the other
-    const out = [];
-    for (const r of rings) if (Site.ringArea(r) > 0) out.push([r]); else if (out.length) out[out.length - 1].push(r);
-    return out;
-  }
-
-  // A long, narrow block gets one ridge along its middle.
-  function ridge(ring, m) {
-    let long = 0, a = 0;
-    for (let i = 1; i < ring.length; i++) { const l = Math.hypot(ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]); if (l > long) { long = l; a = Math.atan2(ring[i][1] - ring[i - 1][1], ring[i][0] - ring[i - 1][0]); } }
-    const c = Math.cos(a), s = Math.sin(a);
-    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-    for (const p of ring) { const u = p[0] * c + p[1] * s, v = p[1] * c - p[0] * s; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-    const wide = (v1 - v0) * m, full = Site.ringArea(ring) / ((u1 - u0) * (v1 - v0) || 1);
-    return {c, s, v0, wide, one: full > 0.72 && wide > 5 && wide < 24};
-  }
-
-  // units: [{id, top, b, look, polys}], polys in tile units, m: metres in one tile unit.
-  async function mesh(units, m, still) {
-    let room = 4096, n = 0, data = new ArrayBuffer(room * STRIDE), view = new DataView(data), last = performance.now();
-    const index = [], cm = v => Math.max(0, Math.min(65535, Math.round(v * 100)));
-    const put = (x, y, z, u, len, top, id, look, kind, nx, ny) => {
-      if (n === room) { room *= 2; const bigger = new ArrayBuffer(room * STRIDE); new Uint8Array(bigger).set(new Uint8Array(data)); data = bigger; view = new DataView(data); }
-      const o = n * STRIDE;
-      view.setInt16(o, x, true); view.setInt16(o + 2, y, true); view.setUint16(o + 4, cm(z), true); view.setUint16(o + 6, cm(u), true); view.setUint16(o + 8, cm(len), true); view.setUint16(o + 10, cm(top), true);
-      view.setFloat32(o + 12, id, true); view.setUint8(o + 16, look); view.setUint8(o + 17, kind); view.setInt8(o + 18, Math.round(nx * 127)); view.setInt8(o + 19, Math.round(ny * 127));
-      return n++;
-    };
-    // Walls shared by two units are hidden, or blank where they rise above another building.
-    const edges = new Map();
-    for (const u of units) for (const p of u.polys) for (const r of p) for (let i = 1; i < r.length; i++) edges.set(key(r[i - 1]) + ',' + key(r[i]), u);
-    let done = 0;
-    for (const u of units) {
-      if (++done % 40 === 0 && performance.now() - last > 9) { await pause(); if (!still()) return null; last = performance.now(); }
-      const small = u.top - u.b < 2.2;
-      for (const p of u.polys) {
-        for (const r of p) for (let i = 1; i < r.length; i++) {
-          const a = r[i - 1], b = r[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), len = l * m;
-          if (!l) continue;
-          const other = edges.get(key(b) + ',' + key(a)), from = other && other !== u && other.b <= u.b + 0.05 ? Math.max(u.b, other.top) : u.b;
-          if (from >= u.top - 0.01) continue;
-          const kind = small || len < 1.6 ? 1 : other && other !== u && other.look !== u.look ? 1 : 0, nx = dy / l, ny = -dx / l;
-          const q = [put(a[0], a[1], from, 0, len, u.top, u.id, u.look, kind, nx, ny), put(b[0], b[1], from, len, len, u.top, u.id, u.look, kind, nx, ny), put(b[0], b[1], u.top, len, len, u.top, u.id, u.look, kind, nx, ny), put(a[0], a[1], u.top, 0, len, u.top, u.id, u.look, kind, nx, ny)];
-          index.push(q[0], q[1], q[2], q[0], q[2], q[3]);
-        }
-        const rings = p.map(r => r.slice(0, -1)), all = rings.flat(), holes = [], f = ridge(p[0], m);
-        let k = 0;
-        rings.forEach((r, i) => { if (i) holes.push(k); k += r.length; });
-        const first = n, kind = f.one && !holes.length ? 2 : 3;
-        for (const q of all) put(q[0], q[1], u.top, ((q[1] * f.c - q[0] * f.s) - f.v0) * m, f.wide, u.top, u.id, u.look, kind, f.c, f.s);
-        for (const t of Libs.earcut(all.flat(), holes)) index.push(first + t);
-      }
+  const crew = [];                         // helpers that build walls and roofs in the background
+  let jobs = 0;
+  const waiting = new Map();
+  function hire() {
+    const url = URL.createObjectURL(new Blob([window.CITY_WORKER], {type: 'text/javascript'}));
+    for (let i = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)); i > 0; i--) {
+      const w = new Worker(url);
+      w.busy = 0;
+      w.onmessage = ({data: d}) => { const [yes, no] = waiting.get(d.job); waiting.delete(d.job); w.busy--; if (d.error) no(new Error(d.error)); else yes(d); };
+      w.onerror = e => { console.error('City worker:', e.message); };
+      w.postMessage({looks});
+      crew.push(w);
     }
-    return {data: new Uint8Array(data, 0, n * STRIDE), index: new Uint32Array(index), ids: new Set(units.map(u => u.id))};
+  }
+  function build(q, send = []) {
+    const w = crew.reduce((a, b) => b.busy < a.busy ? b : a), job = ++jobs;
+    w.busy++;
+    return new Promise((yes, no) => { waiting.set(job, [yes, no]); w.postMessage({...q, job}, send); });
   }
 
   const metres = (z, y, E) => { const s = Math.PI * (1 - 2 * (y + 0.5) / 2 ** z); return 40075016.686 / Math.cosh(s) / 2 ** z / E; };
 
   async function make(t) {
-    const mine = t.job = {}, {data} = await readTile({url: 'dbt://' + t.z + '/' + t.x + '/' + t.y});
-    const layer = data.byteLength ? new Libs.VectorTile(new Libs.Pbf(new Uint8Array(data))).layers.dbt : null, units = [];
-    t.extent = layer ? layer.extent : 4096;
-    for (let i = 0; layer && i < layer.length; i++) {
-      const f = layer.feature(i);
-      if (hidden.has(f.id)) continue;
-      if (t.z < 14 && f.properties.a < 60 && f.properties.top < 30) continue;      // too small to see from far away
-      units.push({id: f.id, top: f.properties.top, b: f.properties.b, look: looks[f.id], polys: split(f.loadGeometry().map(r => r.map(p => [p.x, p.y])))});
-    }
-    t.all = new Set(units.map(u => u.id));
-    const m = await mesh(units, metres(t.z, t.y, t.extent), () => t.job === mine);
-    if (t.job === mine && m) upload(t, m);
+    const {data} = await readTile({url: 'dbt://' + t.z + '/' + t.x + '/' + t.y});
+    const m = await build({tile: data, z: t.z, hidden: [...hidden], metres: metres(t.z, t.y, 1)}, [data]);
+    if (tiles.get(name(t.z, t.x, t.y)) !== t) return;         // no longer needed
+    t.extent = m.extent; t.all = new Set(m.all);
+    upload(t, m);
   }
 
   function free(t) { if (t.vao) { gl.deleteVertexArray(t.vao); gl.deleteBuffer(t.buffer); gl.deleteBuffer(t.elements); t.vao = null; } }
@@ -241,6 +195,9 @@ const City = (() => {
     }`;
   const SHADE = `#version 300 es
     precision highp float; ${CLIP} out vec4 colour; void main() { inTile(); colour = vec4(1.0); }`;
+  const PICK = `#version 300 es
+    precision highp float; ${CLIP} flat in float v_id; out vec4 colour;
+    void main() { inTile(); colour = vec4(mod(v_id, 256.0), mod(floor(v_id / 256.0), 256.0), floor(v_id / 65536.0), 0.0) / 255.0; }`;
   const GROUND = [`#version 300 es
     layout(location=0) in vec2 a_pos; uniform mat4 u_matrix; void main() { gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0); }`,
     `#version 300 es
@@ -248,16 +205,24 @@ const City = (() => {
     void main() { colour = vec4(0.05, 0.07, 0.13, 1.0) * texture(u_shade, gl_FragCoord.xy / u_size).r * u_dark; }`];
 
   function compile(vertex, fragment) {
-    const add = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-    const p = gl.createProgram(); gl.attachShader(p, add(gl.VERTEX_SHADER, vertex)); gl.attachShader(p, add(gl.FRAGMENT_SHADER, fragment)); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const add = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
+    const p = gl.createProgram(); p.shaders = [add(gl.VERTEX_SHADER, vertex), add(gl.FRAGMENT_SHADER, fragment)]; p.shaders.forEach(s => gl.attachShader(p, s)); gl.linkProgram(p);
+    return {p};
+  }
+  // Browsers can prepare the drawing program in the background: ask only when it is done.
+  function finish(q) {
+    if (q.at) return true;
+    const p = q.p, later = gl.getExtension('KHR_parallel_shader_compile');
+    if (later && !gl.getProgramParameter(p, later.COMPLETION_STATUS_KHR)) return false;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || p.shaders.map(s => gl.getShaderInfoLog(s)).join());
     const at = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; at[n] = gl.getUniformLocation(p, n); }
-    return {p, at};
+    q.at = at;
+    return true;
   }
 
   // ---- Which tiles to draw ----
   const name = (z, x, y) => z + '/' + x + '/' + y;
-  let extra = null, working = false;
+  let extra = null;
 
   function choose() {                     // the tiles in view, or what is loaded in their place
     const list = [], used = Date.now();
@@ -278,24 +243,21 @@ const City = (() => {
     }
     if (extra && extra.ready) list.push([extra, [-32768, -32768, 32768, 32768]]);
     const heavy = [...tiles.values()].reduce((s, t) => s + (t.vao ? t.bytes : 0), 0) > 160e6;
-    if (tiles.size > KEEP || heavy) for (const [k, t] of [...tiles].sort((a, b) => a[1].used - b[1].used).slice(0, Math.max(tiles.size - KEEP, heavy ? 4 : 0))) if (t.used !== used) { t.job = null; free(t); tiles.delete(k); }
+    if (tiles.size > KEEP || heavy) for (const [k, t] of [...tiles].sort((a, b) => a[1].used - b[1].used).slice(0, Math.max(tiles.size - KEEP, heavy ? 4 : 0))) if (t.used !== used) { free(t); tiles.delete(k); }
     if (wanted.length) work();
     return list;
   }
 
-  async function work() {                 // one tile at a time, so the map keeps moving
-    if (working) return;
-    working = true;
-    try {
-      while (on && wanted.length) {
-        const t = wanted.shift();
-        if (t.failed && Date.now() - t.failed < 5000) continue;
-        const want = t.want;
-        try { await make(t); t.version = want; t.failed = 0; } catch (e) { console.warn('City tile:', e.message); t.failed = Date.now(); setTimeout(() => map.triggerRepaint(), 5100); }
-        await pause();
-      }
-    } finally { working = false; }
-    map.triggerRepaint();
+  let active = 0;
+  function work() {                       // the nearest tiles first, a few at a time
+    while (on && wanted.length && active < crew.length * 2) {
+      const t = wanted.shift();
+      if (t.making || (t.failed && Date.now() - t.failed < 5000)) continue;
+      const want = t.want;
+      t.making = true; active++;
+      make(t).then(() => { t.version = want; t.failed = 0; }, e => { console.warn('City tile:', e.message); t.failed = Date.now(); setTimeout(() => map.triggerRepaint(), 5100); })
+        .finally(() => { t.making = false; active--; map.triggerRepaint(); });
+    }
   }
 
   // ---- Drawing ----
@@ -317,13 +279,13 @@ const City = (() => {
     gl.bindVertexArray(null);
   }
 
-  let now = [];
+  let now = [], ready = false, last = null, spot = null;
   const shadows = () => map.getZoom() >= 14.3;
   const layer = {
     id: 'city', type: 'custom', renderingMode: '3d',
     onAdd(_, context) {
       gl = context;
-      walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND);
+      walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND); picker = compile(VERTEX, PICK);
       plane = {vao: gl.createVertexArray(), buffer: gl.createBuffer()};
       gl.bindVertexArray(plane.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plane.buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -331,6 +293,8 @@ const City = (() => {
     prerender(_, args) {                  // shadows on the ground, drawn small and aside
       if (!on) return;
       now = choose();
+      ready = [walls, shade, ground, picker].map(finish).every(Boolean);
+      if (!ready) { map.triggerRepaint(); return; }
       if (!shadows()) return;
       const w = Math.ceil(gl.drawingBufferWidth / 2), h = Math.ceil(gl.drawingBufferHeight / 2);
       if (!frame) { frame = {f: gl.createFramebuffer(), t: gl.createTexture()}; }
@@ -347,7 +311,8 @@ const City = (() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     },
     render(_, args) {
-      if (!on) return;
+      last = args;
+      if (!on || !ready) return;
       const m = args.defaultProjectionData.mainMatrix;
       gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(FRONT());
       paint(walls, m, now, [0, 0]);
@@ -383,28 +348,30 @@ const City = (() => {
   }
 
   // ---- Used by the rest of the app ----
-  async function load() {
-    if (looks) return;
+  let loading = null;
+  const load = () => loading || (loading = fetchLooks().catch(e => { loading = null; throw e; }));
+  async function fetchLooks() {
     await new Promise((yes, no) => { const t = document.createElement('script'); t.src = 'data/looks.js'; t.onload = yes; t.onerror = () => no(new Error('data/looks.js is missing')); document.head.append(t); });
     const bytes = Uint8Array.from(atob(window.CITY_LOOKS), c => c.charCodeAt(0));
     looks = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     window.CITY_LOOKS = null;
+    hire();
   }
 
   async function cuts() {                 // what a site leaves of the buildings on its border
     const mine = ++version;
     if (!rest.length || !looks) { if (extra) free(extra); extra = null; map.triggerRepaint(); return; }
     const n = 2 ** 15, E = 8192, go = p => [((p[0] + 180) / 360 * n), (1 - Math.asinh(Math.tan(p[1] * Math.PI / 180)) / Math.PI) / 2 * n], o = go(rest[0].geometry.coordinates[0][0][0]).map(Math.floor);
-    const units = rest.map(f => ({id: f.id, top: f.properties.top, b: f.properties.b, look: looks[f.id], polys: f.geometry.coordinates.map(p => p.map((r, i) => { const q = r.map(c => { const v = go(c); return [Math.round((v[0] - o[0]) * E), Math.round((v[1] - o[1]) * E)]; }); return Site.ringArea(q) > 0 === !i ? q : q.reverse(); }))}));
-    const t = {z: 15, x: o[0], y: o[1], extent: E}, m = await mesh(units, metres(15, o[1], E), () => mine === version);
-    if (!m || mine !== version) return;
+    const units = rest.map(f => ({id: f.id, top: f.properties.top, b: f.properties.b, polys: f.geometry.coordinates.map(p => p.map((r, i) => { const q = r.map(c => { const v = go(c); return [Math.round((v[0] - o[0]) * E), Math.round((v[1] - o[1]) * E)]; }); return Site.ringArea(q) > 0 === !i ? q : q.reverse(); }))}));
+    const t = {z: 15, x: o[0], y: o[1], extent: E}, m = await build({units, extent: E, metres: metres(15, o[1], 1)});
+    if (mine !== version) return;
     upload(t, m); if (extra) free(extra); extra = t;
   }
 
   function hide(ids, features) {
     const changed = [...ids].filter(i => !hidden.has(i)).concat([...hidden].filter(i => !ids.has(i)));
-    const before = hidden; hidden = new Set(ids); rest = features;
-    if (changed.length) for (const t of tiles.values()) if (!t.ready || changed.some(i => t.all.has(i) || before.has(i))) t.want = (t.want || 0) + 1;
+    hidden = new Set(ids); rest = features;
+    if (changed.length) for (const t of tiles.values()) if (!t.ready || changed.some(i => t.all.has(i))) t.want = (t.want || 0) + 1;
     cuts();
   }
 
@@ -412,12 +379,42 @@ const City = (() => {
     if (yes) await load();
     if (yes === on) return;
     on = yes;
-    map.setPaintProperty('dbt', 'fill-extrusion-opacity', on ? 0 : 1); map.setPaintProperty('cut', 'fill-extrusion-opacity', on ? 0 : 1);
+    map.setLayoutProperty('dbt', 'visibility', on ? 'none' : 'visible'); map.setPaintProperty('cut', 'fill-extrusion-opacity', on ? 0 : 1);
     base(on); if (on) cuts();
     map.triggerRepaint();
   }
 
-  return {start(m, tile, before) { map = m; readTile = tile; map.addLayer(layer, before); }, show, hide, on: () => on,
+  // Which building is under a point: draw the ids into a single pixel and read it.
+  async function pick(point) {
+    if (!on || !ready || !last) return null;
+    const k = gl.drawingBufferWidth / map.getCanvas().clientWidth, x = Math.floor(point.x * k), y = gl.drawingBufferHeight - 1 - Math.floor(point.y * k), out = new Uint8Array(4);
+    if (!spot) {
+      spot = {f: gl.createFramebuffer(), c: gl.createRenderbuffer(), d: gl.createRenderbuffer()};
+      gl.bindFramebuffer(gl.FRAMEBUFFER, spot.f);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, spot.c); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, spot.c);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, spot.d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, 1, 1); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, spot.d);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, spot.f); gl.viewport(-x, -y, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.disable(gl.SCISSOR_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.depthRange(0, 1); gl.colorMask(true, true, true, true);
+    gl.clearColor(1, 1, 1, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(FRONT()); paint(picker, last.defaultProjectionData.mainMatrix, now, [0, 0]); gl.disable(gl.CULL_FACE); gl.frontFace(gl.CCW);
+    Scene.draw(last);                     // what the visitor created may stand in front (alpha 1)
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    map.painter.context.setDirty(); map.painter.setBaseState(); map.triggerRepaint();
+    if (out[3]) return 'mine';
+    const id = out[0] + 256 * out[1] + 65536 * out[2];
+    if (id === 0xffffff) return null;
+    const cut = rest.find(f => f.id === id);
+    if (cut) return {source: 'city', id, properties: cut.properties};
+    for (const [t] of now) if (t.all && t.all.has(id)) {
+      const {data} = await readTile({url: 'dbt://' + t.z + '/' + t.x + '/' + t.y}), layer = new Libs.VectorTile(new Libs.Pbf(new Uint8Array(data))).layers.dbt;
+      for (let i = 0; i < layer.length; i++) { const f = layer.feature(i); if (f.id === id) return {source: 'city', id, properties: {...f.properties}}; }
+    }
+    return null;
+  }
+
+  return {load, pick, start(m, tile, before) { map = m; readTile = tile; map.addLayer(layer, before); }, show, hide, on: () => on,
     select: id => { selected = id ?? -1; map.triggerRepaint(); },
-    test: () => ({ready: !working && !wanted.length && now.every(([t]) => t.ready), tiles: now.length, triangles: now.reduce((s, [t]) => s + (t.count || 0) / 3, 0), mb: Math.round([...tiles.values()].reduce((s, t) => s + (t.bytes || 0), 0) / 1e6)})};
+    test: () => ({ready: ready && !active && !wanted.length && now.every(([t]) => t.ready), tiles: now.length, triangles: now.reduce((s, [t]) => s + (t.count || 0) / 3, 0), mb: Math.round([...tiles.values()].reduce((s, t) => s + (t.bytes || 0), 0) / 1e6)})};
 })();

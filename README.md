@@ -137,6 +137,12 @@ Download DBT 2020 from the
     python pipeline/city_scale.py path/to/UN_VOL.shp
     python pipeline/city_looks.py path/to/UN_VOL.shp
 
+## Loading
+Each of the 430 city tiles is a small file in `data/city/`, so only the area in
+view is downloaded. Walls and roofs are built in background workers
+(`pipeline/city-worker.js`, bundled into `vendor/city-worker.js`; the commands
+are in `pipeline/libs.js`). The yellow survey view loads only when it is shown.
+
 ## Licences
 - Code: MIT (see `LICENSE`).
 - Buildings: Comune di Milano, Creative Commons Attribution. The portal shows

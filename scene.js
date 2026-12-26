@@ -337,6 +337,6 @@ const Scene = (() => {
     map.triggerRepaint();
   }
 
-  return {roofPlan, dockWall, doorsOn, update, select: id => { selected = id; map.triggerRepaint(); },
+  return {draw: args => layer.render(gl, args), roofPlan, dockWall, doorsOn, update, select: id => { selected = id; map.triggerRepaint(); },
     start(m, before) { map = m; map.addLayer(layer, before); }, count: () => [...parts.values()].reduce((s, p) => s + p.count, 0)};
 })();

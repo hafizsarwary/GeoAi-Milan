@@ -278,9 +278,9 @@ const Site = (() => {
       () => hint('The browser did not allow copying.', true));
   }
 
-  function start(m, tile, label, colour, changed) {
+  function start(m, tile, label, colour, credit, changed) {
     map = m; readTile = tile; onChange = changed;
-    map.addSource('site', {type: 'geojson', data: none});
+    map.addSource('site', {type: 'geojson', data: none, attribution: credit});
     map.addSource('cut', {type: 'geojson', data: none, maxzoom: 17});
     map.addLayer({id: 'site-fill', type: 'fill', source: 'site', paint: {'fill-color': RED, 'fill-opacity': 0.16}}, 'dbt');
     map.addLayer({id: 'site-line', type: 'line', source: 'site', paint: {'line-color': RED, 'line-width': 3}}, 'dbt');

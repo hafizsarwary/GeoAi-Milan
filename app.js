@@ -19,45 +19,38 @@ let selected = null, map;
 
 addEventListener('error', e => { if (e.message) say('Something failed: ' + e.message, true); });
 
-// City tiles are packed in small script files, so the map also works by
-// double-clicking index.html. Each file is loaded once, when it is needed.
-const packs = new Map();
+// Every city tile is a small script file, so the map also works by
+// double-clicking index.html. Each file is loaded when it is needed.
+const cache = new Map();
 const waiting = {};
 window.dbtPack = (name, text) => waiting[name] && waiting[name](text);
+const known = new Set(window.DBT_META ? window.DBT_META.tiles : []);
 
-function loadPack(name) {
-  if (!packs.has(name)) {
-    const p = new Promise((resolve, reject) => {
+function loadTile(name) {
+  let p = cache.get(name);
+  if (!p) {
+    p = new Promise((resolve, reject) => {
       waiting[name] = resolve;
       const tag = document.createElement('script');
-      tag.src = 'data/' + name + '.js';
-      tag.onerror = () => reject(new Error('A building file did not load: ' + tag.src));
+      tag.src = 'data/city/' + name + '.js';
+      tag.onerror = () => { tag.remove(); reject(new Error('A building file did not load: ' + tag.src)); };
       tag.onload = () => tag.remove();
       document.head.append(tag);
-    }).then(async text => {
+    }).then(text => {
       delete waiting[name];
       const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
-      const raw = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-      const cut = raw.indexOf(10);
-      return {index: JSON.parse(new TextDecoder().decode(raw.subarray(0, cut))), body: raw.subarray(cut + 1)};
+      return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     });
-    p.catch(() => packs.delete(name));   // allow another try later
-    packs.set(name, p);
+    p.catch(() => cache.delete(name));   // allow another try later
   }
-  // Keep only the most recent files, to save memory on phones.
-  const pack = packs.get(name);
-  packs.delete(name); packs.set(name, pack);
-  if (packs.size > 8) packs.delete(packs.keys().next().value);
-  return pack;
+  cache.delete(name); cache.set(name, p);  // the latest used last
+  if (cache.size > 80) cache.delete(cache.keys().next().value);
+  return p;
 }
 
 async function cityTile({url}) {
-  const [z, x, y] = url.replace('dbt://', '').split('/').map(Number);
-  const name = z < 13 ? 'overview' : (x >> (z - 13)) + '_' + (y >> (z - 13));
-  if (!window.DBT_META.packs.includes(name)) return {data: new ArrayBuffer(0)};
-  const {index, body} = await loadPack(name);
-  const at = index[z + '/' + x + '/' + y];
-  return {data: at ? body.slice(at[0], at[0] + at[1]).buffer : new ArrayBuffer(0)};
+  const name = url.replace('dbt://', '').replaceAll('/', '_');
+  return {data: known.has(name) ? (await loadTile(name)).slice(0) : new ArrayBuffer(0)};
 }
 
 async function readBase() {
@@ -74,7 +67,7 @@ function officialColour(highlight) {
   return ['case', ['boolean', ['feature-state', 'selected'], false], '#b3202c', normal];
 }
 
-function addLayers(base) {
+function addLayers(base, yellow) {
   if (base) {
     // One-way arrows show through the roofs.
     base.layers.filter(l => /one_?way/i.test(l.id)).forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
@@ -100,14 +93,14 @@ function addLayers(base) {
     map.addLayer({id: 'ground', type: 'fill', source: 'ground', paint: {'fill-color': '#f7f6f2'}});
   }
   map.addSource('dbt', {type: 'vector', tiles: ['dbt://{z}/{x}/{y}'], minzoom: 11, maxzoom: 15, bounds: window.DBT_META.bounds, attribution: CREDIT});
-  map.addLayer({id: 'dbt', type: 'fill-extrusion', source: 'dbt', 'source-layer': 'dbt', paint: {
+  map.addLayer({id: 'dbt', type: 'fill-extrusion', source: 'dbt', 'source-layer': 'dbt', layout: {visibility: yellow ? 'visible' : 'none'}, paint: {
     'fill-extrusion-color': officialColour(false),
     'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'b']}}, before);
   return before;
 }
 
 const mark = (f, on) => { if (f.source !== 'mine') City.select(on ? f.id : null); return paintMark(f, on); };
-const paintMark = (f, on) => f.source === 'mine' ? Scene.select(on ? f.id : null) : map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
+const paintMark = (f, on) => f.source === 'mine' ? Scene.select(on ? f.id : null) : f.source === 'city' ? null : map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
 function show(f) {
   if (selected) mark(selected, false);
   selected = f ? {id: f.id, source: f.source} : null;
@@ -135,10 +128,19 @@ async function realistic(yes) {
   $('realnote').hidden = !yes; $('surveykey').hidden = yes;
 }
 
+// Start on the buildings in view while the background map is still on its way.
+function early() {
+  const h = location.hash.slice(1).split('/').map(Number), at = h.length > 2 && h.every(isFinite) ? {zoom: h[0], center: [h[2], h[1]]} : PLACES.duomo, z = Math.max(11, Math.min(15, Math.floor(at.zoom))), n = 2 ** z;
+  const x = Math.floor((at.center[0] + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(at.center[1] * Math.PI / 180)) / Math.PI) / 2 * n), name = z + '_' + x + '_' + y;
+  if (known.has(name)) loadTile(name).catch(() => {});
+  City.load().catch(() => {});
+}
+
 async function start() {
-  const meta = window.DBT_META;
+  const meta = window.DBT_META, light = matchMedia('(max-width: 600px)').matches;      // phones start with the lighter view
   if (!meta) { say('The data folder is missing. Extract the whole ZIP before opening index.html.', true); return; }
   $('uncertainlabel').textContent = 'Highlight ' + meta.uncertain.toLocaleString('en') + ' uncertain heights';
+  if (!light) early();
   const base = await readBase();
   const plain = {version: 8, sources: {}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#dfe3e3'}}]};
   try {
@@ -149,11 +151,11 @@ async function start() {
   map.addControl(new maplibregl.NavigationControl({visualizePitch: true}));
   map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
   map.on('error', e => { console.warn(e.error); if (e.sourceId === 'dbt') say('Some buildings did not load. Check the connection and move the map to try again.', true); else if (base && e.sourceId) say('Part of the background map did not load. The buildings are not affected.', true); });
-  map.on('load', () => {
-    const before = addLayers(base);
+  map.once('style.load', () => {
+    const before = addLayers(base, light);
     if (!map.getLayer('dbt')) { say('The buildings could not be shown. Please reload the page.', true); return; }
     say(base ? meta.units.toLocaleString('en') + ' building units from the city survey' : 'Background map unavailable. Showing the survey buildings only.', !base);
-    map.on('click', e => { if (Site.busy()) return; show(null); if (Transport.click(e, $('info'))) { $('info').scrollIntoView({block: 'nearest'}); return; } const f = map.queryRenderedFeatures(e.point, {layers: ['mine', 'dbt', 'cut']})[0]; if (f && f.source === 'mine') Create.open(f.id); show(f); if (f) $('info').scrollIntoView({block: 'nearest'}); });
+    map.on('click', async e => { if (Site.busy()) return; show(null); if (Transport.click(e, $('info'))) { $('info').scrollIntoView({block: 'nearest'}); return; } const hit = City.on() ? await City.pick(e.point) : null, f = City.on() && hit !== 'mine' ? hit : map.queryRenderedFeatures(e.point, {layers: City.on() ? ['mine'] : ['mine', 'dbt', 'cut']})[0]; if (f && f.source === 'mine') Create.open(f.id); show(f); if (f) $('info').scrollIntoView({block: 'nearest'}); });
     ['dbt', 'mine'].forEach(l => map.on('mouseenter', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = 'pointer'; }));
     ['dbt', 'mine'].forEach(l => map.on('mouseleave', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = ''; }));
     Search.start(map);
@@ -161,10 +163,10 @@ async function start() {
     Transport.start(map, before, say, () => show(null));
     Create.start(map, before);
     Around.start(map, cityTile, before);
-    Site.start(map, cityTile, before, officialColour(false), () => { Transport.drop(); show(null); });
+    Site.start(map, cityTile, before, officialColour(false), CREDIT, () => { Transport.drop(); show(null); });
     $('real').disabled = false;
     $('real').onclick = () => realistic(!City.on());
-    if (!matchMedia('(max-width: 600px)').matches) realistic(true);      // phones start with the lighter view
+    if (!light) realistic(true);
     $('uncertain').onchange = async e => { if (e.target.checked) await realistic(false); ['dbt', 'cut'].forEach(l => map.setPaintProperty(l, 'fill-extrusion-color', officialColour(e.target.checked))); };
   });
   map.on('pitchend', () => $('tilt').setAttribute('aria-pressed', map.getPitch() > 5));
