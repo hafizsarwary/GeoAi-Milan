@@ -1,11 +1,16 @@
 /* GeoAI Milano, step 8: a day of public transport, played from the timetable.
-   MIT licence. Positions are estimated between two stops at a constant speed.
+   MIT licence. The timetable gives one time for each stop, when the vehicle
+   leaves. How long it waits there, and how it speeds up and slows down, is estimated.
    They are not live. Data: AMAT / ATM timetable, Comune di Milano. */
 'use strict';
 const Transport = (() => {
   const KINDS = {Metro: {name: 'Metro', colour: '#c0392b', car: 17, cars: 6, wide: 2.8, high: 3.4}, Tram: {name: 'Tram', colour: '#e8590c', car: 7, cars: 4, wide: 2.4, high: 3.4},
     Bus: {name: 'Bus', colour: '#0b7285', car: 12, cars: 1, wide: 2.5, high: 3.1}, Night: {name: 'Night bus', colour: '#6741d9', car: 12, cars: 1, wide: 2.5, high: 3.1}};
   const LINES = {M1: '#d6262b', M2: '#4a9c3e', M3: '#d9a400', M4: '#1c4fa1', M5: '#8c6bb1'};
+  // Seconds at a stop: an estimate, because the timetable does not say. Never
+  // more than a third of the time since the stop before, and shorter when the
+  // vehicle would have to drive faster than PACE (metres a second, on average).
+  const WAIT = {Metro: 25, Tram: 20, Bus: 15, Night: 15}, PACE = {Metro: 14, Tram: 8.5, Bus: 9, Night: 10}, RAMP = 12;
   const DAY = 86400, el = id => document.getElementById(id);
   let map, gl, program, vao, cars, at, d = null, on = false, loading = false;
   let clock = 0, playing = false, speed = 10, last = 0, shown = new Set(Object.keys(KINDS)), picked = null, follow = false, live = [];
@@ -83,9 +88,20 @@ const Transport = (() => {
     const p = d.paths[trip.path], t = now - trip.start, s = trip.times;
     let a = 0, b = s.length / 2 - 1;      // last stop already reached
     while (a < b) { const m = (a + b + 1) >> 1; if (s[2 * m] <= t) a = m; else b = m - 1; }
-    let go = p.stops[a];
-    if (t > s[2 * a + 1] && a + 1 < p.stops.length) go += (p.stops[a + 1] - p.stops[a]) * (t - s[2 * a + 1]) / Math.max(1, s[2 * a + 2] - s[2 * a + 1]);
-    return {go, stop: a, waiting: t <= s[2 * a + 1]};
+    let go = p.stops[a], stop = a, waiting = t <= s[2 * a + 1];
+    if (!waiting && a + 1 < p.stops.length) {
+      // It arrives early enough to wait, and leaves at the time in the timetable.
+      const all = s[2 * a + 2] - s[2 * a + 1], kind = d.patterns[trip.pattern].route[1], way = p.stops[a + 1] - p.stops[a], drive = Math.min(all, Math.max(1, way / PACE[kind], all - Math.min(WAIT[kind], all / 3))), u = (t - s[2 * a + 1]) / drive;
+      if (u >= 1 && drive < all) { go = p.stops[a + 1]; stop = a + 1; waiting = true; }
+      else go += way * ease(u, Math.min(0.4, RAMP / drive));
+    }
+    return {go, stop, waiting};
+  }
+
+  // Share of the way after share u of the time: speed up, keep going, slow down.
+  function ease(u, r) {
+    const top = 1 / (1 - r);
+    return u < r ? top * u * u / (2 * r) : u > 1 - r ? 1 - top * (1 - u) * (1 - u) / (2 * r) : top * (u - r / 2);
   }
 
   function point(p, go) {                 // position and heading at a distance along a path
@@ -224,8 +240,12 @@ const Transport = (() => {
     const dl = add('dl', '', box2), row = (a, b) => { add('dt', a, dl); add('dd', b, dl); };
     row('To', d.stops[p.stops[p.stops.length - 1]].name);
     if (over) row('Status', 'This trip is not running at ' + time(clock));
-    else if (next < p.stops.length) { const due = trip.start + trip.times[2 * next]; row(v.waiting ? 'At stop' : 'Next stop', d.stops[p.stops[next]].name); row(v.waiting ? 'Leaves' : 'Arrives', time(v.waiting ? trip.start + trip.times[2 * next + 1] : due)); }
-    add('p', 'Position estimated from the timetable, not live.' + (p.route[1] === 'Metro' ? ' Trains run underground; their depth is not known.' : ''), box2);
+    else if (next < p.stops.length) {
+      const last = next === p.stops.length - 1;
+      row(v.waiting ? 'At stop' : 'Next stop', d.stops[p.stops[next]].name);
+      row(v.waiting ? (last ? 'Status' : 'Leaves') : 'Timetable', v.waiting && last ? 'End of the line' : time(trip.start + trip.times[2 * next + 1]));
+    }
+    add('p', 'Position and waiting time are estimated from the timetable, not live.' + (p.route[1] === 'Metro' ? ' Trains run underground; their depth is not known.' : ''), box2);
     const b = add('button', follow ? 'Stop following' : 'Follow', box2);
     b.type = 'button'; b.disabled = over; b.onclick = () => { follow = !follow; describe(); map.triggerRepaint(); };
   }

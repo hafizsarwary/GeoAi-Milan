@@ -143,7 +143,10 @@ page is reloaded.
 **Transport** plays the metro, trams and buses of Wednesday 9 December 2026
 from the timetable. It is not live. Click a vehicle for its next stop, or a stop
 for its next departures.
-- **Positions** are estimated between two stops at a constant speed.
+- **Positions** between stops are estimated, with a smooth start and stop.
+- **Waiting time** is estimated too: the timetable gives only one time for each
+  stop. Vehicles leave at that time and arrive before it: metro 25 s, tram 20 s,
+  bus 15 s earlier. The wait is shorter when stops are close or time is short.
 - **Routes:** most shapes in the source feed were damaged and repaired in the
   earlier project Milano After Dark. Compared with the city's buildings, they
   were about 7 m too far north and 2 to 3 m too far west, and are moved back
