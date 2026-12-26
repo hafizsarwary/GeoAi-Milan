@@ -3,8 +3,9 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 4):** 237,410 real building units, all of Milan, a search for
-addresses and coordinates, and a tool to draw and measure a site.
+**Now (step 5):** 237,410 real building units, all of Milan, a search for
+addresses and coordinates, a tool to draw and measure a site, and a form that
+puts a building, park or warehouse on it.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -29,6 +30,18 @@ QGIS** copies an expression that gives the same area in QGIS.
 Areas are flat UTM 32N areas (EPSG:7791). The ellipsoidal area that QGIS shows
 by default is about 0.08% larger. In four test sites, the covered area was
 within 0.2% of the original city layer; only slivers under 7 m² were missed.
+
+## Create something
+With a site drawn, choose **Building**, **Park** or **Warehouse**. Give an exact
+size, or fill the whole site. The app finds a free spot inside the border, lined
+up with its sides unless you give an angle (degrees, anticlockwise from east).
+If the object does not fit, it says which size would. Buildings and warehouses
+never overlap, and a park gives way to what stands on it.
+
+**Download GeoJSON** saves everything you created, with sizes in metres. Sizes
+are UTM 32N grid metres; on the ground they are about 0.04% longer. These are
+ideas, not real plans: no planning rules are checked. They are lost when the
+page is reloaded.
 
 ## Publish free with GitHub Pages
 1. Create a public repository and upload everything in this folder.

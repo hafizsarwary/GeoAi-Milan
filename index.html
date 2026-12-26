@@ -49,10 +49,36 @@
         <button id="hideinside" aria-pressed="false">Hide buildings inside</button>
         <button id="editsite">Move corners</button>
         <button id="copysite">Copy for QGIS</button>
-        <button id="deletesite">Delete</button>
+        <button id="deletesite">Delete site</button>
+        <button id="anothersite" hidden>Draw another site</button>
       </div>
     </div>
   </section>
+  <section id="create" hidden>
+    <h2>Create on this site</h2>
+    <form id="make">
+      <fieldset class="row" id="kind">
+        <legend class="unseen">What to create</legend>
+        <label><input type="radio" name="kind" value="building" checked> Building</label>
+        <label><input type="radio" name="kind" value="park"> Park</label>
+        <label><input type="radio" name="kind" value="warehouse"> Warehouse</label>
+      </fieldset>
+      <label><input type="checkbox" id="fill"> Fill the whole site</label>
+      <div class="fields">
+        <label class="sized">Width (m)<input id="width" type="number" min="2" max="1000" step="any"></label>
+        <label class="sized">Depth (m)<input id="depth" type="number" min="2" max="1000" step="any"></label>
+        <label class="for-building">Floors<input id="floors" type="number" min="1" max="80" step="1" value="6"></label>
+        <label class="for-building">Floor height (m)<input id="storey" type="number" min="2" max="10" step="any" value="3.2"></label>
+        <label class="for-warehouse">Height (m)<input id="height" type="number" min="2" max="60" step="any" value="10"></label>
+        <label class="sized">Turn (°)<input id="turn" type="number" min="-180" max="180" step="any" placeholder="auto"></label>
+        <label>Colour<input id="colour" type="color"></label>
+      </div>
+      <button id="makeit">Create building</button>
+    </form>
+    <p id="makehint" role="status"></p>
+    <ul id="objects" aria-label="Created on this site"></ul>
+  </section>
+  <div class="row" id="saverow" hidden><button id="download">Download GeoJSON</button></div>
   <div class="row">
     <button id="tilt" aria-pressed="true">3D view</button>
     <label><input type="checkbox" id="uncertain"> <span id="uncertainlabel">Highlight uncertain heights</span></label>
@@ -60,6 +86,7 @@
   <ul id="legend">
     <li><i class="official"></i>City survey, 2020</li>
     <li id="osmkey" hidden><i class="osm"></i>OpenStreetMap, less certain</li>
+    <li id="minekey" hidden><i class="mine"></i>Your ideas, not real plans</li>
   </ul>
   <section id="info" aria-live="polite"><p>Click a yellow building to see its measurements.</p></section>
 </main>
@@ -69,6 +96,7 @@
 <script src="geo.js"></script>
 <script src="search.js"></script>
 <script src="site.js"></script>
+<script src="create.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

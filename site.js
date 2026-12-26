@@ -5,7 +5,8 @@ const Site = (() => {
   const RED = '#b3202c', LARGEST = 1e6, SMALLEST = 10, Z = 15;
   const el = id => document.getElementById(id);
   const none = {type: 'FeatureCollection', features: []};
-  let map, draw, readTile, onChange, site = null, mode = 'idle', tilted = false, hidden = false, job = 0;
+  let map, draw, readTile, onChange, site = null, before = null, mode = 'idle', tilted = false, job = 0;
+  let sites = [];                         // every site with objects on it, and the current one
 
   // ---- Measuring ----
   const ringArea = r => { let s = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += (r[j][0] - r[0][0]) * (r[i][1] - r[0][1]) - (r[i][0] - r[0][0]) * (r[j][1] - r[0][1]); return s / 2; };
@@ -132,7 +133,12 @@ const Site = (() => {
     el('siteinfo').hidden = !site || busy;
     el('editsite').textContent = editing ? 'Done' : 'Move corners';
     el('hideinside').disabled = editing || !(site && site.found && site.found.ids.length);
-    el('hideinside').setAttribute('aria-pressed', hidden);
+    el('hideinside').setAttribute('aria-pressed', !!(site && site.hidden));
+    const used = !!site && Create.on(site).length > 0;
+    el('editsite').disabled = used;
+    el('editsite').title = used ? 'Remove the objects on this site first' : '';
+    el('anothersite').hidden = !used;
+    Create.refresh(mode === 'idle' && site && site.found ? site : null);
     if (!site) return;
     el('sitearea').textContent = size(site.area);
     const f = site.found, lines = ['Border ' + number(site.edge, 1) + ' m, ' + (site.ring.length - 1) + ' corners'];
@@ -144,11 +150,23 @@ const Site = (() => {
   }
 
   function paint() {
-    const shape = site && mode !== 'editing' ? {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [site.ring]}} : none;
-    map.getSource('site').setData(shape);
-    const off = hidden && site && site.found && mode === 'idle';
-    map.setFilter('dbt', off ? ['match', ['id'], site.found.ids, false, true] : null);
-    map.getSource('cut').setData(off ? {type: 'FeatureCollection', features: site.found.rest} : none);
+    const seen = sites.filter(s => s !== site || mode !== 'editing');
+    map.getSource('site').setData({type: 'FeatureCollection', features: seen.map(s => ({type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [s.ring]}}))});
+    const ids = new Set(), rest = new Map();
+    for (const s of seen) if (s.hidden && s.found) {
+      const left = new Map(s.found.rest.map(f => [f.id, f]));
+      for (const id of s.found.ids) {
+        let f = left.get(id);
+        if (ids.has(id)) {               // cut by two sites: keep what both leave
+          const old = rest.get(id), both = old && f ? Libs.clip.intersection(old.geometry.coordinates, f.geometry.coordinates) : [];
+          f = both.length ? {...f, geometry: {type: 'MultiPolygon', coordinates: both}} : null;
+        }
+        ids.add(id);
+        if (f) rest.set(id, f); else rest.delete(id);
+      }
+    }
+    map.setFilter('dbt', ids.size ? ['match', ['id'], [...ids], false, true] : null);
+    map.getSource('cut').setData({type: 'FeatureCollection', features: [...rest.values()]});
     onChange();
   }
 
@@ -159,7 +177,7 @@ const Site = (() => {
       const found = await buildingsIn(s);
       if (mine !== job) return;
       s.found = found;
-      if (!found.ids.length) hidden = false;
+      if (!found.ids.length) s.hidden = false;
     } catch (e) {
       console.error(e);
       if (mine === job) hint('The buildings inside could not be checked. Check the connection and move a corner to try again.', true);
@@ -183,8 +201,15 @@ const Site = (() => {
     else if (tilted) map.easeTo({pitch: 55, duration: 700});
   }
 
+  // Leave the current site: it stays on the map only if something stands on it.
+  function leave() {
+    job++; stop();
+    if (site && !Create.on(site).length) sites = sites.filter(s => s !== site);
+    site = null; hint('');
+  }
+
   function begin(tool) {
-    remove();
+    leave();
     mode = 'drawing';
     flat(true);
     draw.start(); draw.setMode(tool);
@@ -205,7 +230,7 @@ const Site = (() => {
     const m = measure(f.geometry.coordinates[0]), bad = problem(m);
     stop(); flat(false);
     if (bad) { site = null; hint(bad, true); refresh(); paint(); return; }
-    site = m; hint('');
+    site = m; sites.push(m); hint('');
     check();
   }
 
@@ -213,12 +238,14 @@ const Site = (() => {
     if (mode === 'editing') {
       const f = current(), m = f && measure(f.geometry.coordinates[0]), bad = m ? problem(m) : 'The border was lost. Draw it again.';
       if (bad) { hint(bad, true); return; }
-      stop(); flat(false); site = m; hint('');
+      stop(); flat(false);
+      m.hidden = site.hidden;
+      sites = sites.map(s => s === before ? m : s); site = m; hint('');
       check();
       return;
     }
     job++;
-    mode = 'editing';
+    mode = 'editing'; before = site;
     flat(true);
     draw.start(); draw.setMode('select');
     const ring = site.ring.map(p => p.map(v => +v.toFixed(9)));
@@ -232,8 +259,14 @@ const Site = (() => {
   function remove() {
     job++;
     stop();
-    site = null; hidden = false;
+    if (site) { Create.removeFrom(site); sites = sites.filter(s => s !== site); }
+    site = null;
     hint(''); refresh(); paint();
+  }
+
+  function open(s) {
+    if (s === site || mode !== 'idle') return;
+    leave(); site = s; refresh(); paint();
   }
 
   function copy() {
@@ -243,15 +276,15 @@ const Site = (() => {
       () => hint('The browser did not allow copying.', true));
   }
 
-  function start(m, tile, before, colour, changed) {
+  function start(m, tile, label, colour, changed) {
     map = m; readTile = tile; onChange = changed;
     map.addSource('site', {type: 'geojson', data: none});
     map.addSource('cut', {type: 'geojson', data: none, maxzoom: 17});
     map.addLayer({id: 'site-fill', type: 'fill', source: 'site', paint: {'fill-color': RED, 'fill-opacity': 0.16}}, 'dbt');
     map.addLayer({id: 'site-line', type: 'line', source: 'site', paint: {'line-color': RED, 'line-width': 3}}, 'dbt');
-    map.addLayer({id: 'cut', type: 'fill-extrusion', source: 'cut', paint: {'fill-extrusion-color': colour, 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'b']}}, before);
+    map.addLayer({id: 'cut', type: 'fill-extrusion', source: 'cut', paint: {'fill-extrusion-color': colour, 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'b']}}, label);
     // The same border, faint, on top of the buildings that stand in front of it.
-    map.addLayer({id: 'site-over', type: 'line', source: 'site', paint: {'line-color': RED, 'line-width': 2, 'line-opacity': 0.45}}, before);
+    map.addLayer({id: 'site-over', type: 'line', source: 'site', paint: {'line-color': RED, 'line-width': 2, 'line-opacity': 0.45}}, label);
 
     const look = {fillColor: RED, fillOpacity: 0.16, outlineColor: RED, outlineWidth: 3, closingPointColor: RED, closingPointWidth: 6, closingPointOutlineColor: '#ffffff', closingPointOutlineWidth: 2};
     const valid = f => Libs.ValidateNotSelfIntersecting(f);
@@ -275,7 +308,7 @@ const Site = (() => {
       const f = mode !== 'idle' && current();
       if (!f || f.geometry.coordinates[0].length < 4) return;
       const now = measure(f.geometry.coordinates[0]);
-      if (mode === 'editing') { site = now; refresh(); } else el('drawnarea').textContent = 'Now ' + size(now.area);
+      if (mode === 'editing') { el('sitearea').textContent = size(now.area); el('sitefacts').textContent = 'Border ' + number(now.edge, 1) + ' m, ' + (now.ring.length - 1) + ' corners'; } else el('drawnarea').textContent = 'Now ' + size(now.area);
     });
 
     el('drawborder').onclick = () => begin('polygon');
@@ -283,11 +316,14 @@ const Site = (() => {
     el('canceldraw').onclick = () => { flat(false); remove(); };
     el('editsite').onclick = edit;
     el('deletesite').onclick = () => { if (mode === 'editing') flat(false); remove(); };
-    el('hideinside').onclick = () => { hidden = !hidden; refresh(); paint(); };
+    el('hideinside').onclick = () => { site.hidden = !site.hidden; refresh(); paint(); };
+    el('anothersite').onclick = () => { leave(); refresh(); paint(); };
     el('copysite').onclick = copy;
     addEventListener('keydown', e => { if (e.key === 'Escape' && mode === 'drawing') { flat(false); remove(); } });
     el('drawborder').disabled = el('drawrect').disabled = false;
     refresh();
   }
-  return {start, busy: () => mode !== 'idle', get: () => site};
+  return {start, open, area, ringArea, edgeMeets, inside, box, size, number, refresh: () => { sites = sites.filter(s => s === site || Create.on(s).length); refresh(); paint(); },
+    clear: s => { if (s.found && s.found.ids.length) s.hidden = true; },
+    busy: () => mode !== 'idle', get: () => site};
 })();

@@ -111,6 +111,7 @@ function show(f) {
   const add = (tag, text, parent = box, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; };
   if (!f) { add('p', 'Click a yellow building to see its measurements.'); return; }
   mark(selected, true);
+  if (f.source === 'mine') { Create.describe(f.id, box); return; }
   const p = f.properties, m = n => Number(n).toFixed(1) + ' m';
   add('strong', m(p.h) + ' high');
   const dl = add('dl', '');
@@ -138,10 +139,11 @@ async function start() {
   map.on('load', () => {
     const before = addLayers(base);
     say(base ? meta.units.toLocaleString('en') + ' building units from the city survey' : 'Background map unavailable. Showing the survey buildings only.', !base);
-    map.on('click', e => { if (!Site.busy()) show(map.queryRenderedFeatures(e.point, {layers: ['dbt', 'cut']})[0]); });
-    map.on('mouseenter', 'dbt', () => { if (!Site.busy()) map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', 'dbt', () => { if (!Site.busy()) map.getCanvas().style.cursor = ''; });
+    map.on('click', e => { if (Site.busy()) return; const f = map.queryRenderedFeatures(e.point, {layers: ['mine', 'dbt', 'cut']})[0]; if (f && f.source === 'mine') Create.open(f.id); show(f); if (f) $('info').scrollIntoView({block: 'nearest'}); });
+    ['dbt', 'mine'].forEach(l => map.on('mouseenter', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = 'pointer'; }));
+    ['dbt', 'mine'].forEach(l => map.on('mouseleave', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = ''; }));
     Search.start(map);
+    Create.start(map, before);
     Site.start(map, cityTile, before, officialColour(false), () => show(null));
     $('uncertain').onchange = e => ['dbt', 'cut'].forEach(l => map.setPaintProperty(l, 'fill-extrusion-color', officialColour(e.target.checked)));
   });

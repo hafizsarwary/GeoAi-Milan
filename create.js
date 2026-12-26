@@ -1,0 +1,233 @@
+/* GeoAI Milano, step 5: put a building, park or warehouse on a site.
+   MIT licence. Sizes are metres in UTM 32N (EPSG:7791). */
+'use strict';
+const Create = (() => {
+  const KINDS = {
+    building: {name: 'Building', colour: '#3f7cac', width: 25, depth: 15},
+    park: {name: 'Park', colour: '#6da24f', width: 40, depth: 30},
+    warehouse: {name: 'Warehouse', colour: '#5d7386', width: 60, depth: 30},
+  };
+  const TOUCH = 0.02;                     // metres: allowed contact with the border
+  const el = id => document.getElementById(id);
+  let map, objects = [], next = 1, shown = null;
+
+  // ---- Fitting a rectangle ----
+  const turn = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)];
+  const solids = () => objects.filter(o => o.kind !== 'park');
+
+  function gap(p, a, b) {                 // distance from point p to segment a-b
+    const d = [b[0] - a[0], b[1] - a[1]], l = d[0] ** 2 + d[1] ** 2;
+    const t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l)) : 0;
+    return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]);
+  }
+
+  // Best centre for a w x d rectangle turned by angle a, or null.
+  function placeAt(ring, blocks, w, d, a) {
+    const R = ring.map(p => turn(p, -a)), B = blocks.map(b => b.map(p => turn(p, -a)));
+    const rings = [R, ...B], b = Site.box(R);
+    const free = (x, y) => {
+      const r = [x - w / 2 + TOUCH, y - d / 2 + TOUCH, x + w / 2 - TOUCH, y + d / 2 - TOUCH];
+      if (!Site.inside([x, y], R)) return false;
+      for (const g of rings) for (let i = 1; i < g.length; i++) if (Site.edgeMeets(g[i - 1], g[i], r)) return false;
+      return !B.some(g => Site.inside([x, y], g));
+    };
+    const room = (x, y) => {
+      const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(s => [x + s[0] * w / 2, y + s[1] * d / 2]);
+      let m = Infinity;
+      for (const g of rings) for (let i = 1; i < g.length; i++) {
+        for (const p of c) m = Math.min(m, gap(p, g[i - 1], g[i]));
+        for (let k = 0; k < 4; k++) m = Math.min(m, gap(g[i], c[k], c[(k + 1) % 4]));
+      }
+      return m;
+    };
+    let best = null;
+    const test = (x, y) => { if (free(x, y)) { const m = room(x, y); if (!best || m > best.room + 1e-6) best = {x, y, room: m}; } };
+    const N = 24, sx = b[2] - b[0] - w, sy = b[3] - b[1] - d;
+    if (sx < -2 * TOUCH || sy < -2 * TOUCH) return null;
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) test(b[0] + w / 2 + sx * i / N, b[1] + d / 2 + sy * j / N);
+    if (!best) {                          // a tight fit: try sides against corners
+      const v = rings.flatMap(g => g.slice(1)).slice(0, 40);
+      const xs = v.flatMap(p => [p[0] - w / 2, p[0] + w / 2]), ys = v.flatMap(p => [p[1] - d / 2, p[1] + d / 2]);
+      for (const x of xs) for (const y of ys) test(x, y);
+    }
+    if (!best) return null;
+    return {a, room: best.room, centre: turn([best.x, best.y], a)};
+  }
+
+  function place(ring, blocks, w, d, fixed) {
+    let angles = [fixed];
+    if (fixed === null) {                 // line up with the sides, longest first
+      angles = [];
+      const sides = ring.slice(1).map((p, i) => [Math.hypot(p[0] - ring[i][0], p[1] - ring[i][1]), Math.atan2(p[1] - ring[i][1], p[0] - ring[i][0])]).sort((x, y) => y[0] - x[0]);
+      for (const [, s] of sides.slice(0, 6)) for (const t of [s, s + Math.PI / 2]) {
+        const m = ((t % Math.PI) + Math.PI) % Math.PI;
+        if (!angles.some(x => Math.abs(x - m) < 0.01 || Math.abs(Math.abs(x - m) - Math.PI) < 0.01)) angles.push(m);
+      }
+    }
+    let best = null;
+    for (const a of angles) { const p = placeAt(ring, blocks, w, d, a); if (p && (!best || p.room > best.room + 0.05)) best = p; }
+    return best;
+  }
+
+  // ---- Making ----
+  const say = (text, problem) => { el('makehint').textContent = text; el('makehint').classList.toggle('problem', !!problem); };
+  const kind = () => document.querySelector('#kind input:checked').value;
+  const m = (n, d = 1) => (+n.toFixed(d)).toLocaleString('en');
+
+  function read(id, name) {
+    const i = el(id), v = i.valueAsNumber;
+    if (!Number.isFinite(v) || v < +i.min || v > +i.max || (i.step === '1' && v % 1)) { i.focus(); throw new Error(name + ' must be ' + (i.step === '1' ? 'a whole number ' : '') + 'from ' + i.min + ' to ' + i.max + '.'); }
+    return v;
+  }
+
+  function make(site) {
+    const k = kind(), o = {id: next, kind: k, site, colour: el('colour').value};
+    if (k === 'building') { o.floors = read('floors', 'Floors'); o.storey = read('storey', 'Floor height'); o.height = +(o.floors * o.storey).toFixed(2); }
+    if (k === 'warehouse') { o.floors = 1; o.height = read('height', 'Height'); }
+    if (k === 'park') o.height = 0;
+    const z = site.utm[0], ring = site.utm.map(p => [p[0] - z[0], p[1] - z[1]]);
+    const b = Site.box(site.utm), close = x => { const c = Site.box(x.shape.flat(2)); return c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1]; };
+    const near = solids().filter(close).map(s => s.shape.map(p => p.map(r => r.map(q => [q[0] - z[0], q[1] - z[1]]))));
+
+    if (el('fill').checked) {
+      const left = near.length ? Libs.clip.difference([ring], ...near) : [[ring]];
+      const big = left.filter(p => Site.area([p]) > 1);
+      if (Site.area(big) < 10) throw new Error('There is no free space left on this site.');
+      o.shape = big;
+    } else {
+      const w = read('width', 'Width'), d = read('depth', 'Depth');
+      const t = el('turn').value === '' ? null : read('turn', 'Turn') * Math.PI / 180;
+      const blocks = k === 'park' ? [] : near.flatMap(s => s.map(p => p[0]));
+      const spot = place(ring, blocks, w, d, t);
+      if (!spot) {
+        let lo = 0, hi = 1;
+        for (let i = 0; i < 9; i++) { const mid = (lo + hi) / 2; if (place(ring, blocks, w * mid, d * mid, t)) lo = mid; else hi = mid; }
+        const fits = lo * Math.min(w, d) >= 2 ? ' The largest with these proportions is about ' + m(Math.floor(w * lo * 10) / 10) + ' × ' + m(Math.floor(d * lo * 10) / 10) + ' m.' : '';
+        throw new Error(m(w) + ' × ' + m(d) + ' m does not fit' + (blocks.length ? ' in the free space' : ' inside the border') + (t === null ? '.' : ' at this angle.') + fits);
+      }
+      o.width = w; o.depth = d;
+      o.turn = +(spot.a * 180 / Math.PI).toFixed(2);
+      const c = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(s => { const p = turn([s[0] * w / 2, s[1] * d / 2], spot.a); return [p[0] + spot.centre[0], p[1] + spot.centre[1]]; });
+      o.shape = [[c]];
+    }
+    o.shape = o.shape.map(p => p.map(r => r.map(q => [q[0] + z[0], q[1] + z[1]])));
+    next++;
+    objects.push(o);
+    return o;
+  }
+
+  // A park gives way to whatever stands on it.
+  function visible(o) {
+    if (o.kind !== 'park') return o.shape;
+    const s = solids();
+    return s.length ? Libs.clip.difference(o.shape, ...s.map(x => x.shape)) : o.shape;
+  }
+
+  const lonlat = polys => polys.map(p => p.map(r => r.map(q => Geo.fromUtm(q[0], q[1]).map(v => +v.toFixed(9)))));
+
+  function facts(o) {
+    const base = Site.area(visible(o)), rows = [];
+    if (o.width) rows.push(['Size', m(o.width, 2) + ' × ' + m(o.depth, 2) + ' m']);
+    if (o.height) rows.push(['Height', m(o.height, 2) + ' m' + (o.kind === 'building' ? ', ' + o.floors + ' floor' + (o.floors > 1 ? 's' : '') : '')]);
+    rows.push([o.kind === 'park' ? 'Area' : 'Footprint', Site.size(base)]);
+    if (o.kind === 'building') rows.push(['Floor area', Site.size(base * o.floors)]);
+    return rows;
+  }
+
+  function draw() {
+    map.getSource('mine').setData({type: 'FeatureCollection', features: objects.map(o => ({
+      type: 'Feature', id: o.id, properties: {colour: o.colour, h: o.height || 0.3},
+      geometry: {type: 'MultiPolygon', coordinates: lonlat(visible(o))}}))});
+    el('saverow').hidden = el('minekey').hidden = !objects.length;
+  }
+
+  function removeOne(id) {
+    objects = objects.filter(o => o.id !== id);
+    draw(); say(''); Site.refresh();
+  }
+
+  function removeButton(o) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = 'Remove'; b.onclick = () => removeOne(o.id);
+    b.setAttribute('aria-label', 'Remove ' + KINDS[o.kind].name.toLowerCase());
+    return b;
+  }
+
+  function refresh(site) {
+    if (site !== shown) say('');
+    shown = site;
+    el('create').hidden = !site;
+    if (!site) return;
+    el('objects').replaceChildren(...on(site).map(o => {
+      const li = document.createElement('li'), t = document.createElement('span');
+      const r = Object.fromEntries(facts(o));
+      t.textContent = KINDS[o.kind].name + ', ' + (r.Size || r.Footprint || r.Area) + (o.height ? ', ' + m(o.height, 2) + ' m high' : '');
+      li.append(t, removeButton(o));
+      return li;
+    }));
+  }
+
+  function describe(id, box) {
+    const o = objects.find(x => x.id === id);
+    if (!o) return;
+    const add = (tag, text, to = box) => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
+    add('strong', KINDS[o.kind].name);
+    const dl = add('dl', '');
+    facts(o).forEach(([a, b]) => { add('dt', a, dl); add('dd', b, dl); });
+    add('p', 'Your idea, not a real plan.');
+    box.append(removeButton(o));
+  }
+
+  function download() {
+    const features = objects.map(o => {
+      const g = lonlat(visible(o));
+      return {type: 'Feature', id: o.id, properties: {type: o.kind, width_m: o.width ?? null, depth_m: o.depth ?? null, height_m: o.height, floors: o.floors ?? null,
+        footprint_m2: +Site.area(visible(o)).toFixed(2), turn_deg: o.turn ?? null, colour: o.colour, status: 'idea, not a real plan'},
+        geometry: g.length === 1 ? {type: 'Polygon', coordinates: g[0]} : {type: 'MultiPolygon', coordinates: g}};
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({type: 'FeatureCollection', features}, null, 1)], {type: 'application/geo+json'}));
+    a.download = 'geoai-milano.geojson';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  function form(fresh) {
+    const k = kind(), fill = el('fill').checked;
+    if (fresh) { el('colour').value = KINDS[k].colour; el('width').value = KINDS[k].width; el('depth').value = KINDS[k].depth; say(''); }
+    document.querySelectorAll('#make .sized').forEach(x => { x.hidden = fill; });
+    document.querySelectorAll('#make .for-building').forEach(x => { x.hidden = k !== 'building'; });
+    document.querySelectorAll('#make .for-warehouse').forEach(x => { x.hidden = k !== 'warehouse'; });
+    el('makeit').textContent = 'Create ' + k;
+  }
+
+  const on = site => objects.filter(o => o.site === site);
+
+  function start(mapThere, label) {
+    map = mapThere;
+    map.addSource('mine', {type: 'geojson', data: {type: 'FeatureCollection', features: []}, maxzoom: 17});
+    map.addLayer({id: 'mine', type: 'fill-extrusion', source: 'mine', paint: {
+      'fill-extrusion-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#b3202c', ['get', 'colour']],
+      'fill-extrusion-height': ['get', 'h']}}, label);
+    el('kind').onchange = () => form(true);
+    el('fill').onchange = () => form(false);
+    el('make').noValidate = true;
+    el('make').onsubmit = e => {
+      e.preventDefault();
+      const site = Site.get();
+      if (!site || Site.busy()) return;
+      let o;
+      try { o = make(site); } catch (x) { say(x.message, true); return; }
+      const before = site.hidden;
+      Site.clear(site);
+      draw(); Site.refresh();
+      say(KINDS[o.kind].name + ' created.' + (site.hidden && !before ? ' The existing buildings on the site are hidden.' : ''));
+    };
+    el('download').onclick = download;
+    form(true);
+  }
+
+  const open = id => { const o = objects.find(x => x.id === id); if (o) Site.open(o.site); };
+
+  return {start, on, open, refresh, describe, removeFrom: site => { objects = objects.filter(o => o.site !== site); draw(); }, all: () => objects};
+})();
