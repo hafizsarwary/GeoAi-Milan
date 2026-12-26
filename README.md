@@ -3,12 +3,12 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 10):** 237,410 real building units, all of Milan, a search for
+**Now (step 11):** 237,410 real building units, all of Milan, a search for
 addresses and coordinates, a tool to draw and measure a site, and a text box
 or form that puts a detailed building, park or warehouse on it, and a day of
 public transport. It also measures what surrounds a site.
 Buildings have a realistic look, without photos, and 248,253 public trees stand
-in their real places.
+in their real places. It suggests designs for a site, free or with Claude AI.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -75,6 +75,28 @@ Distances are straight lines, not walks. Comparisons such as "higher than 70% of
 places in Milan" use the same measures at 5,000 random buildings
 (`pipeline/city_scale.py`). Checked against a separate calculation in Python at
 four sites in the city: heights and trips equal, built-up share within 0.3 points.
+
+## Design suggestions
+With a site drawn, get three designs with reasons and measured numbers. Show one,
+switch, or remove it. There are two sources:
+- **Suggest 3 designs, free:** simple rules (`design.js`), no AI and no key.
+- **Ask Claude:** Claude reads your wish and the measured surroundings: border,
+  neighbours, heights, trees, streets and public transport. You need your own API
+  key from [platform.claude.com](https://platform.claude.com/) and pay Anthropic
+  per request. The app shows the cost of each one. Models and prices are at the
+  top of `design.js`.
+
+**Your key** stays in your browser and is sent only to `api.anthropic.com`. By
+default it is forgotten when the tab closes. "Remember on this computer" stores it
+for all pages of the same web address, so do not use that on a shared computer.
+Never put a key in this repository.
+
+**The app checks every design**, whoever made it. Buildings stay inside the border
+and do not overlap; if needed they are moved, made smaller or left out, and the app
+says so. Height, floor area, kept trees and the distance to the next building are
+measured. In 180 random proposals, a separate geometry program found no mistake.
+Under 10 m from a neighbour, the app warns (DM 1444/1968). Other planning rules are
+**not** checked. The reasons written by Claude can be wrong.
 
 ## Create something
 With a site drawn, choose **Building**, **Park** or **Warehouse**. Give an exact

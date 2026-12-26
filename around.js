@@ -27,6 +27,8 @@ const Around = (() => {
   const within = (p, poly) => Site.inside(p, poly[0]) && !poly.slice(1).some(h => Site.inside(p, h));
   const polyGap = (ring, poly) => within(ring[0], poly) || Site.inside(poly[0][0], ring) ? 0 : Math.min(...poly.map(r => lineGap(ring, r)));
 
+  const lineGapSafe = (a, b) => Site.inside(a[0], b) || Site.inside(b[0], a) ? 0 : lineGap(a, b);
+
   function hull(points) {                 // anticlockwise, not closed
     const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = list => { const h = []; for (const q of list) { while (h.length > 1 && cross(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); } h.pop(); return h; };
     return [...half(p), ...half(p.reverse())];
@@ -116,7 +118,7 @@ const Around = (() => {
     }
     const covered = near.reduce((t, u) => t + u.area, 0), tops = beside.map(u => u.top);
     return {count: near.length, cover: 100 * covered / g.land, height: typical(near), highest: Math.max(0, ...near.map(u => u.top)),
-      beside: beside.length ? {count: beside.length, height: typical(beside), low: Math.min(...tops), high: Math.max(...tops)} : null};
+      beside: beside.length ? {units: beside, count: beside.length, height: typical(beside), low: Math.min(...tops), high: Math.max(...tops)} : null};
   }
 
   async function surroundings(g) {        // from the background map
@@ -168,7 +170,7 @@ const Around = (() => {
     const safe = p => p.catch(e => { console.warn(e); return null; });
     const [built, trees, base, transport] = await Promise.all([buildings(s, g), safe(Trees.count([wide, ring], o)), safe(surroundings(g)), safe(Transport.near(middle, HOUR))]);
     const edge = wide.map(p => Geo.fromUtm(p[0] + o[0], p[1] + o[1])), area = window.DBT_META.area, polys = area.type === 'MultiPolygon' ? area.coordinates : [area.coordinates];
-    return {built, trees, base, transport, edge, land, outside: edge.some(p => !polys.some(q => within(p, q)))};
+    return {zero: o, built, trees, base, transport, edge, land, outside: edge.some(p => !polys.some(q => within(p, q)))};
   }
 
   // Share of places in Milan with a lower value, to the nearest 5%.
@@ -223,13 +225,16 @@ const Around = (() => {
     add('p', 'Next door means within ' + BESIDE + ' m of the border. Heights, built-up and green cover ' + REACH + ' m around the site (dashed line), without the site itself. Lines and trips are those stopping within 500 m of its middle on a Wednesday. Distances are straight lines, not walks. Typical height: half of the built area is lower. Milan is compared at 5,000 random buildings. Buildings are from 2020; public trees are from the city list of March 2026; parks, streets, water and railways are from OpenStreetMap.', d);
   }
 
+  // Measure once, for the panel or for the design suggestions.
+  async function ensure(s) { if (!s.around) s.around = await measure(s); return s.around; }
+
   async function look() {
     if (open && site.around) { open = false; if (!site.around.trees || !site.around.base || !site.around.transport) site.around = null; draw(); return; }
     open = true;
     if (!site.around) {
       const mine = ++job, s = site;
       el('look').disabled = true; el('aroundhint').textContent = 'Measuring…'; el('aroundhint').className = '';
-      try { const a = await measure(s); if (mine !== job) return; s.around = a; el('aroundhint').textContent = ''; }
+      try { await ensure(s); if (mine !== job) return; el('aroundhint').textContent = ''; }
       catch (e) { console.error(e); if (mine !== job) return; open = false; el('aroundhint').textContent = 'The surroundings could not be measured. Check the connection and try again.'; el('aroundhint').className = 'problem'; }
       el('look').disabled = false;
     }
@@ -249,5 +254,5 @@ const Around = (() => {
     map.addLayer({id: 'around', type: 'line', source: 'around', paint: {'line-color': '#2a2622', 'line-width': 2, 'line-dasharray': [3, 2]}}, label);
     el('look').onclick = look;
   }
-  return {start, refresh, get: () => site && site.around};
+  return {start, refresh, ensure, gap: lineGapSafe, get: () => site && site.around};
 })();

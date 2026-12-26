@@ -95,3 +95,17 @@ h3{font-size:16px;font-weight:600;margin:10px 0 4px}
 #aroundinfo strong{font-size:20px;font-weight:600;line-height:1.2;display:block}
 #aroundinfo dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:6px 0}
 #aroundinfo dt{color:#655e55}#aroundinfo dd{margin:0;white-space:pre-line}
+#design{border-bottom:1px solid var(--line);margin:8px 0;padding-bottom:8px}
+#suggest,#askclaude{background:var(--ink);color:#fff}
+#claude label{display:block;font-weight:600;margin-top:6px}#claude label:has([type=checkbox]){font-weight:400}
+#wish,#apikey,#model{box-sizing:border-box;width:100%;font:inherit;color:inherit;border:1px solid var(--ink);padding:5px 8px;background:#fff;display:block}
+#wish{resize:vertical}#wish::placeholder,#apikey::placeholder{color:#766f66}
+#wish:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#claude p{font-size:14px;color:#655e55}
+#designhint:empty{display:none}#designhint.problem{color:var(--red);font-weight:600}
+#designs article{border-top:1px solid var(--line);padding:6px 0}
+#designs article .row{justify-content:space-between;margin:2px 0;flex-wrap:nowrap}
+#designs h4{font-size:18px;font-weight:600;margin:0}
+#designs .numbers{font-weight:600}
+#designs ul{margin:4px 0;padding-left:18px}
+@media(max-width:600px){#wish,#apikey,#model{font-size:16px}}

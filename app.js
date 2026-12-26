@@ -180,6 +180,7 @@ async function start() {
     City.start(map, cityTile, before);
     Transport.start(map, before, say, () => show(null));
     Create.start(map, before);
+    Design.start();
     Around.start(map, cityTile, before);
     Site.start(map, cityTile, before, officialColour(false), CREDIT, () => { Transport.drop(); show(null); });
     $('real').disabled = false;

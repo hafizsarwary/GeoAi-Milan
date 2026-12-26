@@ -61,6 +61,27 @@
     <p id="aroundhint" role="status"></p>
     <div id="aroundinfo"></div>
   </section>
+  <section id="design" hidden>
+    <h2>Design suggestions</h2>
+    <p>Three designs that suit what stands around your site.</p>
+    <div class="row"><button id="suggest" type="button">Suggest 3 designs, free</button></div>
+    <details>
+      <summary>Ask Claude AI, with your own key</summary>
+      <form id="claude" autocomplete="off">
+        <label for="wish">What do you wish for? (optional, any language)</label>
+        <textarea id="wish" rows="3" maxlength="1500" placeholder="A small school with a garden, open to the neighbourhood"></textarea>
+        <label for="model">Model</label>
+        <select id="model"></select>
+        <label for="apikey">Claude API key</label>
+        <input id="apikey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        <label><input type="checkbox" id="keepkey"> Remember on this computer</label>
+        <div class="row"><button id="askclaude">Ask Claude</button><button id="forget" type="button">Forget key</button></div>
+        <p>You pay Anthropic for each request. Your wish, the site and its surroundings are sent to Anthropic, nothing else. The key stays in this browser. Do not use this on a shared computer.</p>
+      </form>
+    </details>
+    <p id="designhint" role="status"></p>
+    <div id="designs"></div>
+  </section>
   <section id="create" hidden>
     <h2>Create on this site</h2>
     <form id="tell">
@@ -147,6 +168,7 @@
 <script src="reader.js"></script>
 <script src="ai.js"></script>
 <script src="create.js"></script>
+<script src="design.js"></script>
 <script src="transport.js"></script>
 <script src="app.js"></script>
 </body>

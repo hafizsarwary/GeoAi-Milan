@@ -140,6 +140,8 @@ const Site = (() => {
     el('anothersite').hidden = !used;
     Create.refresh(mode === 'idle' && site && site.found ? site : null);
     Around.refresh(mode === 'idle' && site && site.found ? site : null);
+    el('design').hidden = !(mode === 'idle' && site && site.found);
+    Design.refresh(mode === 'idle' && site && site.found ? site : null);
     if (!site) return;
     el('sitearea').textContent = size(site.area);
     const f = site.found, lines = ['Border ' + number(site.edge, 1) + ' m, ' + (site.ring.length - 1) + ' corners'];
@@ -176,9 +178,9 @@ const Site = (() => {
     const mine = ++job, s = site;
     refresh(); paint();
     try {
-      const found = await buildingsIn(s);
+      const [found, trees] = await Promise.all([buildingsIn(s), Trees.inside(s.utm).catch(e => { console.warn(e); return null; })]);
       if (mine !== job) return;
-      s.found = found;
+      s.found = found; s.trees = trees;
       if (!found.ids.length) s.hidden = false;
     } catch (e) {
       console.error(e);

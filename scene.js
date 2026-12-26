@@ -184,6 +184,7 @@ const Scene = (() => {
     const gap = (p, [a, e]) => { const d = [e[0] - a[0], e[1] - a[1]], l = d[0] ** 2 + d[1] ** 2, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l)) : 0; return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]); };
     const green = Site.area(grass), want = Math.min(2000, o.trees ?? Math.round(green / 75)), box = Site.box(grass.flat(2));
     const space = Math.max(3.2, Math.min(7, Math.sqrt(green / Math.max(1, want)) * 0.72));
+    const real = (o.site.trees || []).filter(t => t.x > box[0] - 15 && t.x < box[2] + 15 && t.y > box[1] - 15 && t.y < box[3] + 15);
     const key = p => Math.floor(p[0] / space) + ' ' + Math.floor(p[1] / space);
     for (let i = 0; i < want * 40 && trees.length < want; i++) {
       const p = [box[0] + r() * (box[2] - box[0]), box[1] + r() * (box[3] - box[1])];
@@ -191,7 +192,7 @@ const Scene = (() => {
       const cx = Math.floor(p[0] / space), cy = Math.floor(p[1] / space);
       let ok = true;
       for (let x = cx - 1; ok && x <= cx + 1; x++) for (let y = cy - 1; ok && y <= cy + 1; y++) ok = !(cells.get(x + ' ' + y) || []).some(t => dist(t, p) < space);
-      if (!ok || edges.some(e => gap(p, e) < 1.6)) continue;
+      if (!ok || edges.some(e => gap(p, e) < 1.6) || real.some(t => Math.hypot(t.x - p[0], t.y - p[1]) < space / 2 + Math.max(1.5, t.d / 2))) continue;
       cells.set(key(p), [...(cells.get(key(p)) || []), p]);
       trees.push([p[0], p[1], Math.min(1, space / 6) * (0.75 + 0.5 * r()), r()]);
     }
@@ -311,7 +312,7 @@ const Scene = (() => {
 
   function build(o, shape, yards) {
     const origin = shape[0][0][0], mesh = new Mesh(origin);
-    if (o.kind === 'park') park(mesh, o, shape, yards); else block(mesh, o, shape);
+    if (o.kind === 'park') park(mesh, o, shape, yards); else { block(mesh, o, shape); for (const t of o.tiers || []) block(mesh, {...o, roof: 'flat', walls: t.walls}, t.shape); }
     const ll = Geo.fromUtm(...origin), zero = maplibregl.MercatorCoordinate.fromLngLat(ll, 0), scale = zero.meterInMercatorCoordinateUnits();
     const data = new Float32Array(mesh.data), n = data.length;
     for (let i = 0; i < n; i += STRIDE) { // UTM metres to exact map positions
@@ -322,11 +323,11 @@ const Scene = (() => {
   }
 
   function update(list) {                 // list: [{o, shape}]
-    Trees.hide(list.map(x => x.shape));
+    Trees.hide(list.filter(x => x.o.kind !== 'park').map(x => x.shape));      // a park keeps the real trees
     const next = new Map(), stores = list.filter(x => x.o.kind === 'warehouse').map(x => yard(x.o));
     for (const {o, shape} of list) {
       const b = Site.box(shape.flat(2)), yards = o.kind !== 'park' ? [] : stores.filter(y => { const c = Site.box(y[0]); return c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1]; });
-      const key = JSON.stringify([shape, yards, o.colour, o.roof, o.trees]), old = parts.get(o.id);
+      const key = JSON.stringify([shape, yards, o.colour, o.roof, o.trees, o.tiers, o.walls]), old = parts.get(o.id);
       if (old && old.key === key) { next.set(o.id, old); continue; }
       const p = build(o, shape, yards);
       p.key = key;

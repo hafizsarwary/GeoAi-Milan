@@ -130,6 +130,24 @@ const Create = (() => {
       + (o.trees && o.garden && o.garden.trees.length < o.trees ? ' There is room for ' + o.garden.trees.length + ' trees.' : '')};
   }
 
+  // Put a checked design on the site, in place of the design shown before.
+  function apply(site, list, name) {
+    objects = objects.filter(o => o.site !== site || !o.ai);
+    const z = site.utm[0], ring = site.utm.map(p => [p[0] - z[0], p[1] - z[1]]);
+    for (const d of list) {
+      const o = {...d, id: next++, site, ai: true, design: name};
+      if (d.fill) {
+        const near = solids().filter(x => x.site === site).map(s => s.shape.map(p => p.map(r => r.map(q => [q[0] - z[0], q[1] - z[1]]))));
+        o.shape = (near.length ? Libs.clip.difference([ring], ...near) : [[ring]]).filter(p => Site.area([p]) > 1).map(p => p.map(r => r.map(q => [q[0] + z[0], q[1] + z[1]])));
+        if (!o.shape.length) continue;
+      }
+      if (o.roof === 'pitched') { o.plan = Scene.roofPlan(o.shape, o.kind, o.walls, o.height); o.walls = o.plan.eaves; o.height = +(o.plan.eaves + o.plan.rise).toFixed(2); }
+      objects.push(o);
+    }
+    if (list.length) Site.clear(site);
+    draw(); Site.refresh();
+  }
+
   // A sentence fills in the form, so both ways give the same result.
   function fillForm(r) {
     document.querySelector('#kind input[value=' + r.kind + ']').checked = true;
@@ -183,15 +201,19 @@ const Create = (() => {
 
   const lonlat = polys => polys.map(p => p.map(r => r.map(q => Geo.fromUtm(q[0], q[1]).map(v => +v.toFixed(9)))));
 
+  const top = o => o.tiers ? Math.max(...o.tiers.map(t => t.floors)) : o.floors;
+
   function facts(o) {
     const base = Site.area(visible(o)), rows = [];
     if (o.width) rows.push(['Size', m(o.width, 2) + ' × ' + m(o.depth, 2) + ' m']);
-    if (o.height) rows.push(['Height', m(o.height, 2) + ' m' + (o.kind === 'building' ? ', ' + o.floors + ' floor' + (o.floors > 1 ? 's' : '') : '')]);
+    if (o.height) rows.push(['Height', m(o.height, 2) + ' m' + (o.kind === 'building' ? ', ' + top(o) + ' floor' + (top(o) > 1 ? 's' : '') : '')]);
     if (o.roof === 'pitched') rows.push(['Walls', m(o.walls, 2) + ' m, then a pitched roof']);
     rows.push([o.kind === 'park' ? 'Area' : 'Footprint', Site.size(base)]);
     if (o.garden) rows.push(['Trees', o.garden.trees.length.toLocaleString('en')]);
     if (o.kind === 'warehouse') rows.push(['Loading doors', String(doors(o))]);
-    if (o.kind === 'building') rows.push(['Floor area', Site.size(base * o.floors)]);
+    if (o.garden && o.site.trees) { const s = solids(), stay = o.site.trees.filter(t => o.shape.some(p => Site.inside([t.x, t.y], p[0])) && !s.some(x => x.shape.some(p => Site.inside([t.x, t.y], p[0])))).length; if (stay) rows.push(['Real trees kept', stay.toLocaleString('en')]); }
+    if (o.kind === 'building') rows.push(['Floor area', Site.size(base * o.floors + (o.tiers || []).reduce((s, t) => s + Site.area(t.shape) * (t.floors - o.floors), 0))]);
+    if (o.design) rows.push(['Design', o.design], ['Use', o.use]);
     return rows;
   }
 
@@ -199,9 +221,9 @@ const Create = (() => {
 
   function draw() {
     Scene.update(objects.map(o => ({o, shape: visible(o)})).filter(x => x.shape.length));
-    map.getSource('mine').setData({type: 'FeatureCollection', features: objects.map(o => ({
-      type: 'Feature', id: o.id, properties: {colour: o.colour, h: o.height || 0.3},
-      geometry: {type: 'MultiPolygon', coordinates: lonlat(visible(o))}}))});
+    map.getSource('mine').setData({type: 'FeatureCollection', features: objects.flatMap(o => [{shape: visible(o), h: (o.tiers ? o.walls : o.height) || 0.3}, ...(o.tiers || []).map(t => ({shape: t.shape, h: t.walls}))].map(p => ({
+      type: 'Feature', id: o.id, properties: {colour: o.colour, h: p.h},
+      geometry: {type: 'MultiPolygon', coordinates: lonlat(p.shape)}})))});
     el('saverow').hidden = el('minekey').hidden = !objects.length;
   }
 
@@ -225,7 +247,7 @@ const Create = (() => {
     el('objects').replaceChildren(...on(site).map(o => {
       const li = document.createElement('li'), t = document.createElement('span');
       const r = Object.fromEntries(facts(o));
-      t.textContent = KINDS[o.kind].name + ', ' + (r.Size || r.Footprint || r.Area) + (o.height ? ', ' + m(o.height, 2) + ' m high' : '');
+      t.textContent = (o.use || KINDS[o.kind].name) + ', ' + (r.Size || r.Footprint || r.Area) + (o.height ? ', ' + m(o.height, 2) + ' m high' : '');
       li.append(t, removeButton(o));
       return li;
     }));
@@ -246,7 +268,7 @@ const Create = (() => {
     const features = objects.map(o => {
       const g = lonlat(visible(o));
       return {type: 'Feature', id: o.id, properties: {type: o.kind, width_m: o.width ?? null, depth_m: o.depth ?? null, height_m: o.height, walls_m: o.walls ?? null, roof: o.roof ?? null, floors: o.floors ?? null, trees: o.garden ? o.garden.trees.length : null, loading_doors: o.kind === 'warehouse' ? doors(o) : null,
-        footprint_m2: +Site.area(visible(o)).toFixed(2), turn_deg: o.turn ?? null, colour: o.colour, status: 'idea, not a real plan'},
+        footprint_m2: +Site.area(visible(o)).toFixed(2), turn_deg: o.turn ?? null, colour: o.colour, use: o.use ?? null, design: o.design ?? null, tower: o.tiers ? o.tiers.map(t => ({floors: t.floors, height_m: t.walls, footprint_m2: +Site.area(t.shape).toFixed(2), coordinates: lonlat(t.shape)})) : null, status: 'idea, not a real plan'},
         geometry: g.length === 1 ? {type: 'Polygon', coordinates: g[0]} : {type: 'MultiPolygon', coordinates: g}};
     });
     const a = document.createElement('a');
@@ -304,5 +326,5 @@ const Create = (() => {
     el('floors').scrollIntoView({block: 'center'}); el('floors').focus({preventScroll: true});
   }
 
-  return {start, on, open, refresh, floorsFor, describe, removeFrom: site => { objects = objects.filter(o => o.site !== site); draw(); }, all: () => objects};
+  return {apply, start, on, open, refresh, floorsFor, describe, removeFrom: site => { objects = objects.filter(o => o.site !== site); draw(); }, all: () => objects};
 })();

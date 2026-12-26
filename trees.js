@@ -202,6 +202,23 @@ const Trees = (() => {
     return null;
   }
 
+  // The trees inside a border given in UTM metres.
+  async function inside(ring) {
+    await load();
+    const b = Site.box(ring), a = Geo.fromUtm(b[0], b[1]), c = Geo.fromUtm(b[2], b[3]), out = [];
+    const X = lon => Math.floor((lon + 180) / 360 * N), Y = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * N);
+    for (let x = X(a[0]); x <= X(c[0]); x++) for (let y = Y(c[1]); y <= Y(a[1]); y++) {
+      const t = tiles.get(Z + '_' + x + '_' + y);
+      if (!t) continue;
+      const d = await fetchTile(t);
+      for (let i = 0; i < d.n; i++) {
+        const u = Geo.toUtm((x + d.x[i] / 65536) / N * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + d.y[i] / 65536) / N))) * 180 / Math.PI);
+        if (Site.inside(u, ring)) out.push({x: u[0], y: u[1], h: d.h[i] / 100, d: d.d[i] / 100, name: meta.kinds[d.kind[i] & 32767][1]});
+      }
+    }
+    return out;
+  }
+
   // Count the trees inside each of some rings, given in metres around o.
   async function count(rings, o) {
     await load();
@@ -219,7 +236,7 @@ const Trees = (() => {
     return out;
   }
 
-  return {load, hide, find, count, choose,
+  return {load, inside, hide, find, count, choose,
     start(m, context, compile) { map = m; gl = context; program = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); picker = compile(VERTEX, PICK); meshes = [0, 1, 2].map(ball); return [program, shade, picker]; },
     set ready(v) { ready = v; },
     draw: () => paint(program, [0, 0], 2), shade: shift => paint(shade, shift, 1), pick: () => paint(picker, [0, 0], 1),
