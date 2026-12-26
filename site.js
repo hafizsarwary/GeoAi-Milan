@@ -139,6 +139,7 @@ const Site = (() => {
     el('editsite').title = used ? 'Remove the objects on this site first' : '';
     el('anothersite').hidden = !used;
     Create.refresh(mode === 'idle' && site && site.found ? site : null);
+    Around.refresh(mode === 'idle' && site && site.found ? site : null);
     if (!site) return;
     el('sitearea').textContent = size(site.area);
     const f = site.found, lines = ['Border ' + number(site.edge, 1) + ' m, ' + (site.ring.length - 1) + ' corners'];

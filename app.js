@@ -150,6 +150,7 @@ async function start() {
     Search.start(map);
     Transport.start(map, before, say, () => show(null));
     Create.start(map, before);
+    Around.start(map, cityTile, before);
     Site.start(map, cityTile, before, officialColour(false), () => { Transport.drop(); show(null); });
     $('uncertain').onchange = e => ['dbt', 'cut'].forEach(l => map.setPaintProperty(l, 'fill-extrusion-color', officialColour(e.target.checked)));
   });

@@ -89,3 +89,9 @@ h3{font-size:16px;font-weight:600;margin:10px 0 4px}
 #tplay{min-width:68px}
 #info button{margin-top:6px}
 @media(max-width:600px){#timebar{bottom:52px;padding:6px 10px}.timed .maplibregl-ctrl-scale{display:none}#timebar .row{gap:4px 8px}#timebar label{font-size:14px}#tspeed{max-width:104px}.timed #panel{max-height:38%}.timed .maplibregl-ctrl-top-right{bottom:200px}}
+#around{border-bottom:1px solid var(--line);margin:8px 0;padding-bottom:8px}
+#look[aria-pressed=false]{background:#fff}
+#aroundhint:empty{display:none}#aroundhint.problem{color:var(--red);font-weight:600}
+#aroundinfo strong{font-size:20px;font-weight:600;line-height:1.2;display:block}
+#aroundinfo dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:6px 0}
+#aroundinfo dt{color:#655e55}#aroundinfo dd{margin:0;white-space:pre-line}

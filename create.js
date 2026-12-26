@@ -296,5 +296,13 @@ const Create = (() => {
 
   const open = id => { const o = objects.find(x => x.id === id); if (o) Site.open(o.site); };
 
-  return {start, on, open, refresh, describe, removeFrom: site => { objects = objects.filter(o => o.site !== site); draw(); }, all: () => objects};
+  // Set the number of floors that comes closest to a height.
+  function floorsFor(height) {
+    const b = document.querySelector('#kind input[value=building]');
+    if (!b.checked) b.click();
+    el('floors').value = Math.max(1, Math.min(80, Math.round(height / (+el('storey').value || 3.2))));
+    el('floors').scrollIntoView({block: 'center'}); el('floors').focus({preventScroll: true});
+  }
+
+  return {start, on, open, refresh, floorsFor, describe, removeFrom: site => { objects = objects.filter(o => o.site !== site); draw(); }, all: () => objects};
 })();

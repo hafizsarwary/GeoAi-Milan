@@ -14,7 +14,8 @@ const Transport = (() => {
   const colourOf = r => LINES[r[0]] || KINDS[r[1]].colour;
   const time = s => { s = ((Math.floor(s) % DAY) + DAY) % DAY; return String(Math.floor(s / 3600)).padStart(2, '0') + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0'); };
   // "p.za s. gioachimo" becomes "P.za S. Gioachimo"
-  const nice = s => s.replace(/(^|[\s'/(-])([a-zà-ù])/g, (_, a, b) => a + b.toUpperCase()).replace(/\.([a-zà-ù])(?=[a-zà-ù]{3})/g, (_, b) => '.' + b.toUpperCase());
+  // and "P.TA GENOVA F.S." becomes "P.ta Genova F.S."
+  const nice = s => s === s.toUpperCase() ? s.replace(/[A-ZÀ-Ù]+/g, w => w.length === 1 || /^(FN|FS|QT)$/.test(w) ? w : w[0] + w.slice(1).toLowerCase()).replace('P.Ta', 'P.ta') : s.replace(/(^|[\s'/(-])([a-zà-ù])/g, (_, a, b) => a + b.toUpperCase()).replace(/\.([a-zà-ù])(?=[a-zà-ù]{3})/g, (_, b) => '.' + b.toUpperCase());
 
   // ---- Data ----
   async function load() {
@@ -42,7 +43,37 @@ const Transport = (() => {
     let start = 0;
     const trips = raw.trips[0].map((v, i) => { start += v; const times = profiles[raw.trips[3][i]]; return {id: i, start, end: start + times[times.length - 1], pattern: raw.trips[1][i], path: raw.trips[2][i], times}; });
     const patterns = raw.patterns.map(([route, ids]) => ({route: raw.routes[route], stops: ids}));
-    d = {day: raw.day, origin, unit, stops, paths, trips, patterns, longest: Math.max(...trips.map(t => t.end - t.start))};
+    const serves = stops.map(() => []), byPattern = patterns.map(() => []);
+    patterns.forEach((p, i) => p.stops.forEach((s, k) => { if (k < p.stops.length - 1) serves[s].push([i, k]); }));
+    trips.forEach(t => byPattern[t.pattern].push(t));
+    d = {day: raw.day, origin, unit, stops, paths, trips, patterns, serves, byPattern, longest: Math.max(...trips.map(t => t.end - t.start))};
+  }
+  let ready = null;                       // load once, for the map or for the surroundings of a site
+  const prepare = () => ready || (ready = load().catch(e => { ready = null; throw e; }));
+
+  // Lines and trips that stop within 500 m of a point, in one hour of the day.
+  async function near(ll, hour) {
+    await prepare();
+    const c = maplibregl.MercatorCoordinate.fromLngLat(ll, 0), x = (c.x - d.origin.x) / d.unit, y = (c.y - d.origin.y) / d.unit;
+    const found = new Set(), lines = {Metro: new Set(), Tram: new Set(), Bus: new Set(), Night: new Set()};
+    const stations = new Map();
+    d.stops.forEach((s, i) => {
+      const far = Math.hypot(s.x - x, s.y - y);
+      if (far > 1500) return;
+      const rails = [...new Set(d.serves[i].map(([p]) => d.patterns[p].route).filter(r => r[1] === 'Metro').map(r => r[0]))];
+      if (rails.length) {                 // "Duomo M1" and "Duomo M3" are one station
+        const name = s.name.replace(/ M\d$/, ''), m = stations.get(name) || {name, far, lines: []};
+        m.far = Math.min(m.far, far); m.lines = [...new Set([...m.lines, ...rails])].sort(); stations.set(name, m);
+      }
+      if (far > 500) return;
+      for (const [p, k] of d.serves[i]) {
+        lines[d.patterns[p].route[1]].add(d.patterns[p].route[0]);
+        for (const t of d.byPattern[p]) { const at = t.start + t.times[2 * k + 1]; if (at >= hour * 3600 && at < hour * 3600 + 3600) found.add(t.id); }
+      }
+    });
+    const list = k => [...lines[k]].sort((a, b) => a.localeCompare(b, 'en', {numeric: true}));
+    const metro = [...stations.values()].sort((a, b) => a.far - b.far)[0] || null;
+    return {trips: found.size, metro, tram: list('Tram'), bus: list('Bus')};
   }
 
   // Trips are sorted by start, so only a slice of them can be running.
@@ -158,8 +189,6 @@ const Transport = (() => {
     const seen = new Map();
     for (const t of d.trips) if (t.path >= 0 && !seen.has(t.path)) seen.set(t.path, d.patterns[t.pattern].route);
     const lines = [...seen].map(([i, r]) => ({type: 'Feature', properties: {kind: r[1], line: r[0], colour: colourOf(r), path: i}, geometry: {type: 'LineString', coordinates: d.paths[i].ll}}));
-    d.serves = d.stops.map(() => []);
-    d.patterns.forEach((p, i) => p.stops.forEach((s, k) => { if (k < p.stops.length - 1) d.serves[s].push([i, k]); }));
     const rail = new Set(d.patterns.filter(p => p.route[1] === 'Metro').flatMap(p => p.stops));
     const credit = 'Timetable: <a href="https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs" target="_blank" rel="noopener">AMAT / ATM, Comune di Milano</a>, adapted';
     map.addSource('lines', {type: 'geojson', data: {type: 'FeatureCollection', features: lines}, attribution: credit});
@@ -264,15 +293,14 @@ const Transport = (() => {
 
   async function toggle(say) {
     if (loading) return;
-    if (!d) {
+    if (!map.getSource('lines')) {
       loading = true; el('transport').textContent = 'Loading…';
       try {
-        await load();
-        d.byPattern = d.patterns.map(() => []); d.trips.forEach(t => d.byPattern[t.pattern].push(t));
+        await prepare();
         const now = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'}).format(new Date()).split(':').map(Number);
         clock = now[0] * 3600 + now[1] * 60 + now[2];
         addMap(toggle.label);
-      } catch (e) { console.error(e); d = null; say('The transport data did not load. Check the connection and try again.', true); return; }
+      } catch (e) { console.error(e); say('The transport data did not load. Check the connection and try again.', true); return; }
       finally { loading = false; el('transport').textContent = 'Transport'; }
     }
     on = !on;
@@ -294,5 +322,5 @@ const Transport = (() => {
     map.on('dragstart', () => { if (follow) { follow = false; describe(); } });
   }
 
-  return {start, click, drop, test: {at: s => { clock = s; live = running(s); map.triggerRepaint(); label(); }, play, live: () => live, data: () => d, where, point}};
+  return {start, click, drop, near, test: {at: s => { clock = s; live = running(s); map.triggerRepaint(); label(); }, play, live: () => live, data: () => d, where, point}};
 })();

@@ -3,10 +3,10 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 8):** 237,410 real building units, all of Milan, a search for
+**Now (step 9):** 237,410 real building units, all of Milan, a search for
 addresses and coordinates, a tool to draw and measure a site, and a text box
 or form that puts a detailed building, park or warehouse on it, and a day of
-public transport.
+public transport. It also measures what surrounds a site.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -31,6 +31,21 @@ QGIS** copies an expression that gives the same area in QGIS.
 Areas are flat UTM 32N areas (EPSG:7791). The ellipsoidal area that QGIS shows
 by default is about 0.08% larger. In four test sites, the covered area was
 within 0.2% of the original city layer; only slivers under 7 m² were missed.
+
+## Look around a site
+**Look around** measures the 250 m around a site (dashed line), without the site:
+- **Buildings** (city survey): heights next door (within 30 m) and nearby, and the
+  share of land that is built. The typical height is the one that half of the
+  built area stays below. "Floors" assumes 3.2 m each.
+- **Public transport** (timetable): the nearest metro station, and the lines and
+  trips that stop within 500 m of the middle of the site, 8:00 to 9:00.
+- **Green areas, parks, water, railways, streets** (OpenStreetMap): only as
+  complete as OpenStreetMap is. Courtyard gardens are often missing.
+
+Distances are straight lines, not walks. Comparisons such as "higher than 70% of
+places in Milan" use the same measures at 5,000 random buildings
+(`pipeline/city_scale.py`). Checked against a separate calculation in Python at
+four sites in the city: heights and trips equal, built-up share within 0.3 points.
 
 ## Create something
 With a site drawn, choose **Building**, **Park** or **Warehouse**. Give an exact
@@ -106,6 +121,7 @@ Download DBT 2020 from the
 
     pip install geopandas tippecanoe
     python pipeline/build_city.py path/to/UN_VOL.shp
+    python pipeline/city_scale.py path/to/UN_VOL.shp
 
 ## Licences
 - Code: MIT (see `LICENSE`).
