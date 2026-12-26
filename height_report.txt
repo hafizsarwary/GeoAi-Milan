@@ -1,0 +1,33 @@
+GeoAI Milan, step 1 height report
+
+Volumes: 35349
+A. Extracted height = official roof elevation minus base: 35349 of 35349
+B. Extracted height within 1 m of UN_VOL_AV: 34795 of 35349
+Roof minus base disagrees with UN_VOL_AV by over 1 m inside the city file: 554
+
+Reasons for the differences in B:
+reason
+other disagreement    554
+
+Differences in B by type code:
+por
+03    438
+02    110
+01      3
+04      3
+
+Ten largest differences:
+  vid por  height     av  geo_h  base   top  area_m2             reason
+35348  01   17.85 117.85  17.85  0.23 18.08    381.5 other disagreement
+27000  02   66.54   3.00  66.54  3.60 70.15     66.1 other disagreement
+26904  02   27.61   6.00  27.61  4.00 31.61     87.7 other disagreement
+27005  02   26.62   9.00  26.62  3.03 29.65     29.1 other disagreement
+26984  02   24.47   9.00  24.47  4.36 28.83      3.9 other disagreement
+26977  02   26.37  12.00  26.37  5.03 31.39      4.8 other disagreement
+26979  02   26.37  12.00  26.37  5.03 31.39      4.8 other disagreement
+26909  02   26.30  12.00  26.30  5.10 31.39      4.8 other disagreement
+26978  02   26.30  12.00  26.30  5.10 31.39      4.8 other disagreement
+26928  02   25.60  12.00  25.60  4.30 29.90      3.2 other disagreement
+
+Ground volumes moved down to 0 (they looked like they float): 4780
+Elevated volumes kept above ground: 3622

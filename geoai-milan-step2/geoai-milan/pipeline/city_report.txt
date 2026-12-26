@@ -1,0 +1,15 @@
+GeoAI Milano city report
+
+Units in the city layer: 237743
+Units on the map: 237410
+Left out, underground: 35
+Left out, roof not above base (no height): 298
+Height within 1 m of UN_VOL_AV: 236403 (99.58%)
+  of these, porticoes that take their height from UN_VOL_AV: 3417
+Marked uncertain: 1007  by type: {'02': 946, '03': 47, '01': 13, '04': 1}
+Portico openings recovered: 3417, median opening 3.5 m
+Ground taken from the nearest unit further than 10 m away: 36
+Height median / max: 13.3 / 200.7 m
+Files: 32, 33.3 MB; coverage outline points: 872
+
+Data: Comune di Milano, DBT 2020

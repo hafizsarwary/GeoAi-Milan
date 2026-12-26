@@ -1,0 +1,150 @@
+/* GeoAI Milano, step 2: all of Milan in 3D. MIT licence. */
+'use strict';
+const BASE = 'https://tiles.openfreemap.org/styles/liberty';
+const CREDIT = 'Buildings: <a href="https://dati.comune.milano.it/dataset/6c60b571-5143-4a1b-a125-23b062da474a" target="_blank" rel="noopener">Comune di Milano, DBT 2020</a>, adapted';
+const PLACES = {
+  duomo: {center: [9.1905, 45.4636], zoom: 16.1, pitch: 60, bearing: 35},
+  velasca: {center: [9.1908, 45.4602], zoom: 16.6, pitch: 62, bearing: -25},
+  castello: {center: [9.1800, 45.4702], zoom: 15.8, pitch: 58, bearing: -45},
+  porta: {center: [9.1905, 45.4835], zoom: 15.6, pitch: 62, bearing: 20},
+  centrale: {center: [9.2035, 45.4845], zoom: 15.8, pitch: 60, bearing: 30},
+  citylife: {center: [9.1560, 45.4770], zoom: 15.7, pitch: 62, bearing: -20},
+  area: {center: [9.18, 45.468], zoom: 11.9, pitch: 40, bearing: 0},
+};
+const TYPES = {'01': 'Stands on the ground', '02': 'Overhang', '03': 'Above a portico', '04': 'Above a passage', '05': 'Raised part'};
+const $ = id => document.getElementById(id);
+const say = (text, problem) => { $('status').textContent = text; $('status').classList.toggle('problem', !!problem); };
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let selected = null, map;
+
+addEventListener('error', e => { if (e.message) say('Something failed: ' + e.message, true); });
+
+// City tiles are packed in small script files, so the map also works by
+// double-clicking index.html. Each file is loaded once, when it is needed.
+const packs = new Map();
+const waiting = {};
+window.dbtPack = (name, text) => waiting[name] && waiting[name](text);
+
+function loadPack(name) {
+  if (!packs.has(name)) {
+    const p = new Promise((resolve, reject) => {
+      waiting[name] = resolve;
+      const tag = document.createElement('script');
+      tag.src = 'data/' + name + '.js';
+      tag.onerror = () => reject(new Error('A building file did not load: ' + tag.src));
+      tag.onload = () => tag.remove();
+      document.head.append(tag);
+    }).then(async text => {
+      delete waiting[name];
+      const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
+      const raw = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      const cut = raw.indexOf(10);
+      return {index: JSON.parse(new TextDecoder().decode(raw.subarray(0, cut))), body: raw.subarray(cut + 1)};
+    });
+    p.catch(() => packs.delete(name));   // allow another try later
+    packs.set(name, p);
+  }
+  // Keep only the most recent files, to save memory on phones.
+  const pack = packs.get(name);
+  packs.delete(name); packs.set(name, pack);
+  if (packs.size > 8) packs.delete(packs.keys().next().value);
+  return pack;
+}
+
+async function cityTile({url}) {
+  const [z, x, y] = url.replace('dbt://', '').split('/').map(Number);
+  const name = z < 13 ? 'overview' : (x >> (z - 13)) + '_' + (y >> (z - 13));
+  if (!window.DBT_META.packs.includes(name)) return {data: new ArrayBuffer(0)};
+  const {index, body} = await loadPack(name);
+  const at = index[z + '/' + x + '/' + y];
+  return {data: at ? body.slice(at[0], at[0] + at[1]).buffer : new ArrayBuffer(0)};
+}
+
+async function readBase() {
+  try {
+    const r = await fetch(BASE, {signal: AbortSignal.timeout(10000)});
+    if (!r.ok) throw new Error(r.status);
+    return await r.json();
+  } catch (e) { console.warn('Base map unavailable:', e.message); return null; }
+}
+
+function officialColour(highlight) {
+  const byHeight = ['interpolate', ['linear'], ['get', 'top'], 4, '#f2dcae', 25, '#e3b04b', 70, '#bd7f22'];
+  const normal = highlight ? ['case', ['==', ['get', 'c'], 1], '#6a3fa0', byHeight] : byHeight;
+  return ['case', ['boolean', ['feature-state', 'selected'], false], '#b3202c', normal];
+}
+
+function addLayers(base) {
+  const label = map.getStyle().layers.find(l => l.type === 'symbol');
+  const before = label && label.id;
+  if (base) {
+    // OpenStreetMap buildings are drawn only outside the city survey area.
+    const old = base.layers.filter(l => l['source-layer'] === 'building');
+    old.forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
+    if (old.length) {
+      map.addLayer({id: 'osm-buildings', type: 'fill-extrusion', source: old[0].source, 'source-layer': 'building', minzoom: 13,
+        filter: ['all', ['!=', ['get', 'hide_3d'], true], ['>', ['distance', window.DBT_META.area], 0]],
+        paint: {'fill-extrusion-color': '#b9bfc4',
+          'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5],
+          'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]}}, before);
+      $('osmkey').hidden = false;
+    }
+  } else {
+    map.addSource('ground', {type: 'geojson', data: window.DBT_META.area});
+    map.addLayer({id: 'ground', type: 'fill', source: 'ground', paint: {'fill-color': '#f7f6f2'}});
+  }
+  map.addSource('dbt', {type: 'vector', tiles: ['dbt://{z}/{x}/{y}'], minzoom: 11, maxzoom: 15, bounds: window.DBT_META.bounds, attribution: CREDIT});
+  map.addLayer({id: 'dbt', type: 'fill-extrusion', source: 'dbt', 'source-layer': 'dbt', paint: {
+    'fill-extrusion-color': officialColour(false),
+    'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'b']}}, before);
+}
+
+function show(f) {
+  if (selected !== null) map.setFeatureState({source: 'dbt', sourceLayer: 'dbt', id: selected}, {selected: false});
+  selected = f ? f.id : null;
+  const box = $('info');
+  box.replaceChildren();
+  const add = (tag, text, parent = box, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; };
+  if (!f) { add('p', 'Click a yellow building to see its measurements.'); return; }
+  map.setFeatureState({source: 'dbt', sourceLayer: 'dbt', id: selected}, {selected: true});
+  const p = f.properties, m = n => Number(n).toFixed(1) + ' m';
+  add('strong', m(p.h) + ' high');
+  const dl = add('dl', '');
+  const rows = [['Type', TYPES[p.t] || 'Code ' + p.t]];
+  if (p.b > 0) rows.push(['From, to', m(p.b) + ' to ' + m(p.top) + ' above ground']);
+  rows.push(['Footprint', Math.round(p.a).toLocaleString('en') + ' m²'], ['City ID', 'UN_VOL_' + f.id]);
+  rows.forEach(([a, b]) => { add('dt', a, dl); add('dd', b, dl); });
+  if (p.c) add('p', 'Uncertain: the height field in the city file disagrees by more than 1 m. This height comes from the surveyed roof and base.', box, 'warn');
+}
+
+async function start() {
+  const meta = window.DBT_META;
+  if (!meta) { say('The data folder is missing. Extract the whole ZIP before opening index.html.', true); return; }
+  $('uncertainlabel').textContent = 'Highlight ' + meta.uncertain.toLocaleString('en') + ' uncertain heights';
+  const base = await readBase();
+  const plain = {version: 8, sources: {}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#dfe3e3'}}]};
+  try {
+    maplibregl.addProtocol('dbt', cityTile);
+    map = new maplibregl.Map({container: 'map', style: base || plain, ...PLACES.duomo, minZoom: 10.5, maxPitch: 70, hash: true, maxTileCacheSize: 30, attributionControl: {compact: false}});
+  } catch (e) { say('This browser cannot show 3D maps. Turn on hardware acceleration or try another browser.', true); console.error(e); return; }
+  window.map = map;
+  map.addControl(new maplibregl.NavigationControl({visualizePitch: true}));
+  map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
+  map.on('error', e => { console.warn(e.error); if (e.sourceId === 'dbt') say('Some buildings did not load. Check the connection and move the map to try again.', true); else if (base) say('Part of the background map did not load. The buildings are not affected.', true); });
+  map.on('load', () => {
+    addLayers(base);
+    say(base ? meta.units.toLocaleString('en') + ' building units from the city survey' : 'Background map unavailable. Showing the survey buildings only.', !base);
+    map.on('click', e => show(map.queryRenderedFeatures(e.point, {layers: ['dbt']})[0]));
+    map.on('mouseenter', 'dbt', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'dbt', () => { map.getCanvas().style.cursor = ''; });
+    $('uncertain').onchange = e => map.setPaintProperty('dbt', 'fill-extrusion-color', officialColour(e.target.checked));
+  });
+  map.on('pitchend', () => $('tilt').setAttribute('aria-pressed', map.getPitch() > 5));
+  $('tilt').setAttribute('aria-pressed', map.getPitch() > 5);
+  $('tilt').onclick = () => map.easeTo({pitch: map.getPitch() > 5 ? 0 : 60, duration: calm ? 0 : 700});
+  $('places').onclick = e => {
+    const place = PLACES[e.target.dataset.place];
+    if (place) calm ? map.jumpTo(place) : map.flyTo({...place, duration: 1800});
+  };
+}
+start();

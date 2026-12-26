@@ -1,0 +1,40 @@
+# GeoAI Milano
+
+A free, open-source 3D map of Milan. The goal: draw a border, describe a
+building, park or warehouse, and see it there in 3D.
+
+**Now (step 2):** 237,410 real building units, all of Milan.
+
+## Run
+Open `index.html` in a recent browser. The background map needs internet.
+
+## Publish free with GitHub Pages
+1. Create a public repository and upload everything in this folder.
+2. Settings > Pages > Deploy from a branch > `main` and `/ (root)` > Save.
+
+## Data and accuracy
+Yellow buildings: Comune di Milano, Database Topografico (DBT) 2020, layer
+UN_VOL (EPSG:7791, nominal scale 1:1,000). Checked against the source file:
+- **Complete:** all 237,743 units except 35 underground and 298 without a height.
+- **Outlines:** within 0.1 m of the source in a sample of 6,217 units.
+- **Heights:** surveyed roof elevation minus base. 99.58% agree with the city's
+  `UN_VOL_AV` field within 1 m; the other 1,007 are marked as uncertain. This
+  includes 3,417 porticoes, whose height is taken from `UN_VOL_AV` itself.
+- **Adapted:** the ground is flat and roofs are flat. Raised parts start at their
+  height above the local ground. Buildings changed after spring 2020 are missing.
+
+Grey buildings outside Milan: OpenStreetMap, less certain.
+
+## Rebuild the data
+Download DBT 2020 from the
+[Milan open data portal](https://dati.comune.milano.it/dataset/6c60b571-5143-4a1b-a125-23b062da474a), then:
+
+    pip install geopandas tippecanoe
+    python pipeline/build_city.py path/to/UN_VOL.shp
+
+## Licences
+- Code: MIT (see `LICENSE`).
+- Buildings: Comune di Milano, Creative Commons Attribution. The portal shows
+  both CC BY 4.0 and CC BY 2.5 IT; both allow reuse with credit.
+- Background map: OpenFreeMap, OpenMapTiles, data (c) OpenStreetMap contributors (ODbL).
+- MapLibre GL JS: BSD-3-Clause. Titillium Web: OFL-1.1. See `vendor/`.
