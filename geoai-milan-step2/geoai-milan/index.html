@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GeoAI Milano</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map" aria-label="3D map of Milan"></div>
+<main id="panel">
+  <h1>GeoAI Milano</h1>
+  <p id="status" role="status">Loading the city…</p>
+  <div class="row" id="places" role="group" aria-label="Go to">
+    <button data-place="duomo">Duomo</button>
+    <button data-place="velasca">Torre Velasca</button>
+    <button data-place="castello">Castello</button>
+    <button data-place="porta">Porta Nuova</button>
+    <button data-place="centrale">Centrale</button>
+    <button data-place="citylife">CityLife</button>
+    <button data-place="area">Whole city</button>
+  </div>
+  <div class="row">
+    <button id="tilt" aria-pressed="true">3D view</button>
+    <label><input type="checkbox" id="uncertain"> <span id="uncertainlabel">Highlight uncertain heights</span></label>
+  </div>
+  <ul id="legend">
+    <li><i class="official"></i>City survey, 2020</li>
+    <li id="osmkey" hidden><i class="osm"></i>OpenStreetMap, less certain</li>
+  </ul>
+  <section id="info" aria-live="polite"><p>Click a yellow building to see its measurements.</p></section>
+</main>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="data/coverage.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
