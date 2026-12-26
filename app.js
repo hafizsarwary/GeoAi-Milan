@@ -106,14 +106,15 @@ function addLayers(base) {
   return before;
 }
 
-const mark = (f, on) => f.source === 'mine' ? Scene.select(on ? f.id : null) : map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
+const mark = (f, on) => { if (f.source !== 'mine') City.select(on ? f.id : null); return paintMark(f, on); };
+const paintMark = (f, on) => f.source === 'mine' ? Scene.select(on ? f.id : null) : map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
 function show(f) {
   if (selected) mark(selected, false);
   selected = f ? {id: f.id, source: f.source} : null;
   const box = $('info');
   box.replaceChildren();
   const add = (tag, text, parent = box, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; };
-  if (!f) { add('p', 'Click a yellow building to see its measurements.'); return; }
+  if (!f) { add('p', 'Click a building to see its measurements.'); return; }
   mark(selected, true);
   if (f.source === 'mine') { Create.describe(f.id, box); return; }
   const p = f.properties, m = n => Number(n).toFixed(1) + ' m';
@@ -124,6 +125,14 @@ function show(f) {
   rows.push(['Footprint', Math.round(p.a).toLocaleString('en') + ' m²'], ['City ID', 'UN_VOL_' + f.id]);
   rows.forEach(([a, b]) => { add('dt', a, dl); add('dd', b, dl); });
   if (p.c) add('p', 'Uncertain: the height field in the city file disagrees by more than 1 m. This height comes from the surveyed roof and base.', box, 'warn');
+}
+
+// Realistic buildings, or the yellow survey view, whose colours show heights.
+async function realistic(yes) {
+  try { await City.show(yes); } catch (e) { console.error(e); say('The realistic view did not load. Showing the survey view.', true); return; }
+  if (yes && $('uncertain').checked) { $('uncertain').checked = false; $('uncertain').onchange({target: $('uncertain')}); }
+  $('real').setAttribute('aria-pressed', yes);
+  $('realnote').hidden = !yes; $('surveykey').hidden = yes;
 }
 
 async function start() {
@@ -148,11 +157,15 @@ async function start() {
     ['dbt', 'mine'].forEach(l => map.on('mouseenter', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = 'pointer'; }));
     ['dbt', 'mine'].forEach(l => map.on('mouseleave', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = ''; }));
     Search.start(map);
+    City.start(map, cityTile, before);
     Transport.start(map, before, say, () => show(null));
     Create.start(map, before);
     Around.start(map, cityTile, before);
     Site.start(map, cityTile, before, officialColour(false), () => { Transport.drop(); show(null); });
-    $('uncertain').onchange = e => ['dbt', 'cut'].forEach(l => map.setPaintProperty(l, 'fill-extrusion-color', officialColour(e.target.checked)));
+    $('real').disabled = false;
+    $('real').onclick = () => realistic(!City.on());
+    if (!matchMedia('(max-width: 600px)').matches) realistic(true);      // phones start with the lighter view
+    $('uncertain').onchange = async e => { if (e.target.checked) await realistic(false); ['dbt', 'cut'].forEach(l => map.setPaintProperty(l, 'fill-extrusion-color', officialColour(e.target.checked))); };
   });
   map.on('pitchend', () => $('tilt').setAttribute('aria-pressed', map.getPitch() > 5));
   $('tilt').setAttribute('aria-pressed', map.getPitch() > 5);

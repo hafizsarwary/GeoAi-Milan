@@ -3,13 +3,26 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 9):** 237,410 real building units, all of Milan, a search for
+**Now (step 10):** 237,410 real building units, all of Milan, a search for
 addresses and coordinates, a tool to draw and measure a site, and a text box
 or form that puts a detailed building, park or warehouse on it, and a day of
 public transport. It also measures what surrounds a site.
+Buildings have a realistic look, without photos.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
+
+## Realistic view
+**Realistic** switches between a realistic city and the yellow survey view, whose
+colours show heights. Phones start with the survey view, which is lighter.
+- **Real:** outlines and heights, from the city survey, and which parts belong to
+  one building.
+- **Not real:** colours, windows, balconies, shops, roof tiles and slopes. The app
+  draws them. Each of the 65,429 buildings gets a likely type (old plaster, modern
+  flats, glass offices, industrial, low shop, shed) from its size, height and
+  distance from the Duomo, so single buildings can be wrong. Twelve landmarks are
+  set by hand. See `pipeline/city_looks.py` and `city.js`.
+- Shadows fall on the ground only. From far away, small low parts are left out.
 
 ## Find a place
 Type and press Enter:
@@ -103,7 +116,7 @@ the data file of Milano After Dark.
 2. Settings > Pages > Deploy from a branch > `main` and `/ (root)` > Save.
 
 ## Data and accuracy
-Yellow buildings: Comune di Milano, Database Topografico (DBT) 2020, layer
+City buildings: Comune di Milano, Database Topografico (DBT) 2020, layer
 UN_VOL (EPSG:7791, nominal scale 1:1,000). Checked against the source file:
 - **Complete:** all 237,743 units except 35 underground and 298 without a height.
 - **Outlines:** within 0.1 m of the source in a sample of 6,217 units.
@@ -122,6 +135,7 @@ Download DBT 2020 from the
     pip install geopandas tippecanoe
     python pipeline/build_city.py path/to/UN_VOL.shp
     python pipeline/city_scale.py path/to/UN_VOL.shp
+    python pipeline/city_looks.py path/to/UN_VOL.shp
 
 ## Licences
 - Code: MIT (see `LICENSE`).

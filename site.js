@@ -168,6 +168,7 @@ const Site = (() => {
     }
     map.setFilter('dbt', ids.size ? ['match', ['id'], [...ids], false, true] : null);
     map.getSource('cut').setData({type: 'FeatureCollection', features: [...rest.values()]});
+    City.hide(ids, [...rest.values()]);
     onChange();
   }
 
