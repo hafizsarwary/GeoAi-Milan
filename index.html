@@ -95,6 +95,7 @@
   <div class="row" id="saverow" hidden><button id="download">Download GeoJSON</button></div>
   <div class="row">
     <button id="tilt" aria-pressed="true">3D view</button>
+    <button id="transport" aria-pressed="false" disabled>Transport</button>
     <label><input type="checkbox" id="uncertain"> <span id="uncertainlabel">Highlight uncertain heights</span></label>
   </div>
   <ul id="legend">
@@ -104,6 +105,22 @@
   </ul>
   <section id="info" aria-live="polite"><p>Click a yellow building to see its measurements.</p></section>
 </main>
+<section id="timebar" aria-label="Public transport" hidden>
+  <div class="row">
+    <button id="tplay">Pause</button>
+    <strong id="tclock">00:00</strong>
+    <input id="tslide" type="range" min="0" max="1439" step="1" aria-label="Time of day">
+    <select id="tspeed" aria-label="Speed"><option value="1">Real speed</option><option value="10" selected>10 × faster</option><option value="60">60 × faster</option></select>
+  </div>
+  <div class="row" id="tkinds">
+    <label><input type="checkbox" value="Metro" checked> <i style="background:#c0392b"></i>Metro</label>
+    <label><input type="checkbox" value="Tram" checked> <i style="background:#e8590c"></i>Trams</label>
+    <label><input type="checkbox" value="Bus" checked> <i style="background:#0b7285"></i>Buses</label>
+    <label><input type="checkbox" value="Night" checked> <i style="background:#6741d9"></i>Night buses</label>
+    <span id="tcount"></span>
+  </div>
+  <p>Timetable of Wednesday 9 December 2026, not live traffic</p>
+</section>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="data/coverage.js"></script>
 <script src="vendor/libs.js"></script>
@@ -114,6 +131,7 @@
 <script src="reader.js"></script>
 <script src="ai.js"></script>
 <script src="create.js"></script>
+<script src="transport.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

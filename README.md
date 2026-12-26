@@ -3,9 +3,10 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 7):** 237,410 real building units, all of Milan, a search for
+**Now (step 8):** 237,410 real building units, all of Milan, a search for
 addresses and coordinates, a tool to draw and measure a site, and a text box
-or form that puts a detailed building, park or warehouse on it.
+or form that puts a detailed building, park or warehouse on it, and a day of
+public transport.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -65,6 +66,23 @@ are UTM 32N grid metres; on the ground they are about 0.04% longer. These are
 ideas, not real plans: no planning rules are checked. They are lost when the
 page is reloaded.
 
+## Public transport
+**Transport** plays the metro, trams and buses of Wednesday 9 December 2026
+from the timetable. It is not live. Click a vehicle for its next stop, or a stop
+for its next departures.
+- **Positions** are estimated between two stops at a constant speed.
+- **Routes:** most shapes in the source feed were damaged and repaired in the
+  earlier project Milano After Dark. Compared with the city's buildings, they
+  were about 7 m too far north and 2 to 3 m too far west, and are moved back
+  here. Official stops, not used to find the shift, confirm it.
+- **1,728 of 23,535 trips** have no reliable route. They count for departures at
+  stops, but are not drawn.
+- **Metro** trains are drawn over the city, because their depth is not known.
+- Far away, vehicles are drawn larger than life.
+
+Rebuild with `python pipeline/build_transport.py path/to/data.json.gz`, using
+the data file of Milano After Dark.
+
 ## Publish free with GitHub Pages
 1. Create a public repository and upload everything in this folder.
 2. Settings > Pages > Deploy from a branch > `main` and `/ (root)` > Save.
@@ -93,6 +111,7 @@ Download DBT 2020 from the
 - Code: MIT (see `LICENSE`).
 - Buildings: Comune di Milano, Creative Commons Attribution. The portal shows
   both CC BY 4.0 and CC BY 2.5 IT; both allow reuse with credit.
+- Timetable: AMAT / ATM, published by the Comune di Milano, Creative Commons Attribution, adapted.
 - Background map: OpenFreeMap, OpenMapTiles, data (c) OpenStreetMap contributors (ODbL).
 - MapLibre GL JS: BSD-3-Clause. Titillium Web: OFL-1.1.
   Terra Draw and polygon-clipping: MIT. vector-tile and pbf: BSD-3-Clause.

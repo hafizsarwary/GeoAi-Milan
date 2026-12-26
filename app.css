@@ -76,3 +76,16 @@ h3{font-size:16px;font-weight:600;margin:10px 0 4px}
 #makehint{white-space:pre-line}
 #ainote:empty{display:none}
 @media(max-width:600px){#words{font-size:16px}}
+#timebar{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);width:min(620px,calc(100% - 24px));box-sizing:border-box;background:#fff;border-top:5px solid var(--milano);padding:8px 14px}
+@media(min-width:601px){#timebar{left:calc(50% + 160px);width:min(620px,calc(100% - 344px))}}
+#timebar .row{margin:4px 0;gap:6px 12px}
+#timebar .row:first-child{flex-wrap:nowrap}
+#timebar p{font-size:14px;color:#655e55;margin:0}
+#timebar i{display:inline-block;width:12px;height:12px;margin-right:4px;vertical-align:-1px}
+#tclock{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+#tslide{flex:1;min-width:60px;accent-color:var(--red)}
+#tspeed{font:inherit;color:inherit;background:#fff;border:1px solid var(--ink);padding:3px 6px}
+#tcount{margin-left:auto;font-variant-numeric:tabular-nums}
+#tplay{min-width:68px}
+#info button{margin-top:6px}
+@media(max-width:600px){#timebar{bottom:52px;padding:6px 10px}.timed .maplibregl-ctrl-scale{display:none}#timebar .row{gap:4px 8px}#timebar label{font-size:14px}#tspeed{max-width:104px}.timed #panel{max-height:38%}.timed .maplibregl-ctrl-top-right{bottom:200px}}

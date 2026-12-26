@@ -144,12 +144,13 @@ async function start() {
     const before = addLayers(base);
     if (!map.getLayer('dbt')) { say('The buildings could not be shown. Please reload the page.', true); return; }
     say(base ? meta.units.toLocaleString('en') + ' building units from the city survey' : 'Background map unavailable. Showing the survey buildings only.', !base);
-    map.on('click', e => { if (Site.busy()) return; const f = map.queryRenderedFeatures(e.point, {layers: ['mine', 'dbt', 'cut']})[0]; if (f && f.source === 'mine') Create.open(f.id); show(f); if (f) $('info').scrollIntoView({block: 'nearest'}); });
+    map.on('click', e => { if (Site.busy()) return; show(null); if (Transport.click(e, $('info'))) { $('info').scrollIntoView({block: 'nearest'}); return; } const f = map.queryRenderedFeatures(e.point, {layers: ['mine', 'dbt', 'cut']})[0]; if (f && f.source === 'mine') Create.open(f.id); show(f); if (f) $('info').scrollIntoView({block: 'nearest'}); });
     ['dbt', 'mine'].forEach(l => map.on('mouseenter', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = 'pointer'; }));
     ['dbt', 'mine'].forEach(l => map.on('mouseleave', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = ''; }));
     Search.start(map);
+    Transport.start(map, before, say, () => show(null));
     Create.start(map, before);
-    Site.start(map, cityTile, before, officialColour(false), () => show(null));
+    Site.start(map, cityTile, before, officialColour(false), () => { Transport.drop(); show(null); });
     $('uncertain').onchange = e => ['dbt', 'cut'].forEach(l => map.setPaintProperty(l, 'fill-extrusion-color', officialColour(e.target.checked)));
   });
   map.on('pitchend', () => $('tilt').setAttribute('aria-pressed', map.getPitch() > 5));
