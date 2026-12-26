@@ -1,4 +1,4 @@
-/* GeoAI Milano, step 2: all of Milan in 3D. MIT licence. */
+/* GeoAI Milano, all of Milan in 3D. MIT licence. */
 'use strict';
 const BASE = 'https://tiles.openfreemap.org/styles/liberty';
 const CREDIT = 'Buildings: <a href="https://dati.comune.milano.it/dataset/6c60b571-5143-4a1b-a125-23b062da474a" target="_blank" rel="noopener">Comune di Milano, DBT 2020</a>, adapted';
@@ -137,6 +137,7 @@ async function start() {
     map.on('click', e => show(map.queryRenderedFeatures(e.point, {layers: ['dbt']})[0]));
     map.on('mouseenter', 'dbt', () => { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', 'dbt', () => { map.getCanvas().style.cursor = ''; });
+    Search.start(map);
     $('uncertain').onchange = e => map.setPaintProperty('dbt', 'fill-extrusion-color', officialColour(e.target.checked));
   });
   map.on('pitchend', () => $('tilt').setAttribute('aria-pressed', map.getPitch() > 5));

@@ -12,6 +12,16 @@
 <main id="panel">
   <h1>GeoAI Milano</h1>
   <p id="status" role="status">Loading the city…</p>
+  <form id="search" role="search">
+    <label for="q">Find a place</label>
+    <div class="row">
+      <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Via Torino 20 or 45.4642, 9.19">
+      <button id="go" disabled>Find</button>
+      <button id="clear" type="button" hidden>Clear</button>
+    </div>
+  </form>
+  <p id="found" role="status"></p>
+  <ul id="choices" aria-label="Other results"></ul>
   <div class="row" id="places" role="group" aria-label="Go to">
     <button data-place="duomo">Duomo</button>
     <button data-place="velasca">Torre Velasca</button>
@@ -33,6 +43,8 @@
 </main>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="data/coverage.js"></script>
+<script src="geo.js"></script>
+<script src="search.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

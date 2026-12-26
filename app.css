@@ -29,3 +29,16 @@ input{accent-color:var(--red)}
   h1{font-size:19px}.row{margin:6px 0}button{padding:6px 9px}
   .maplibregl-ctrl-top-right{top:auto;bottom:36px}
 }
+#search{margin-top:10px}
+#search label{font-weight:600}
+#search .row{margin:4px 0;flex-wrap:nowrap}
+#q{font:inherit;color:inherit;flex:1;min-width:0;border:1px solid var(--ink);padding:3px 8px}
+#q::placeholder{color:#766f66}
+#go{background:var(--ink);color:#fff}
+#go:disabled{opacity:.5;cursor:default}
+#found{font-weight:600}#found:empty{display:none}
+#found.problem{color:var(--red)}
+#found small{display:block;font-size:14px;font-weight:400;color:#655e55;white-space:pre-line}
+#choices{list-style:none;padding:0;margin:0}
+#choices button{width:100%;text-align:left;border:0;border-top:1px solid var(--line);padding:4px 0}
+@media(max-width:600px){#q{font-size:16px;padding:6px 8px}}

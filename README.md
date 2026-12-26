@@ -3,10 +3,22 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 2):** 237,410 real building units, all of Milan.
+**Now (step 3):** 237,410 real building units, all of Milan, and a search for
+addresses and coordinates.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
+
+## Find a place
+Type and press Enter:
+- an address or a name: `Via Torino 20`, `Stazione Centrale`
+- latitude and longitude: `45.4642, 9.19` or `45°27'51"N 9°11'24"E`
+- UTM 32N metres (EPSG:7791 or 32632): `514853 5034537`
+
+Coordinates are read in your browser. Address text is sent to the public
+[Nominatim](https://operations.osmfoundation.org/policies/nominatim/) service
+of OpenStreetMap, which allows one request per second for the whole site. A
+busy site needs its own address service.
 
 ## Publish free with GitHub Pages
 1. Create a public repository and upload everything in this folder.
