@@ -1,7 +1,7 @@
 /* GeoAI Milano, all of Milan in 3D. MIT licence. */
 'use strict';
 const BASE = 'https://tiles.openfreemap.org/styles/liberty';
-const CREDIT = 'Buildings: <a href="https://dati.comune.milano.it/dataset/6c60b571-5143-4a1b-a125-23b062da474a" target="_blank" rel="noopener">Comune di Milano, DBT 2020</a>, adapted';
+const CREDIT = 'Buildings: <a href="https://dati.comune.milano.it/dataset/6c60b571-5143-4a1b-a125-23b062da474a" target="_blank" rel="noopener">Comune di Milano, DBT 2020</a>, trees: <a href="https://dati.comune.milano.it/dataset/ds2484_infogeo_alberi_localizzazione" target="_blank" rel="noopener">Comune di Milano, 2026</a>, adapted';
 const PLACES = {
   duomo: {center: [9.1905, 45.4636], zoom: 16.1, pitch: 60, bearing: 35},
   velasca: {center: [9.1908, 45.4602], zoom: 16.6, pitch: 62, bearing: -25},
@@ -99,7 +99,7 @@ function addLayers(base, yellow) {
   return before;
 }
 
-const mark = (f, on) => { if (f.source !== 'mine') City.select(on ? f.id : null); return paintMark(f, on); };
+const mark = (f, on) => { if (f.source === 'tree') { Trees.select(on ? f.id : null); return; } if (f.source !== 'mine') City.select(on ? f.id : null); return paintMark(f, on); };
 const paintMark = (f, on) => f.source === 'mine' ? Scene.select(on ? f.id : null) : f.source === 'city' ? null : map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
 function show(f) {
   if (selected) mark(selected, false);
@@ -110,6 +110,14 @@ function show(f) {
   if (!f) { add('p', 'Click a building to see its measurements.'); return; }
   mark(selected, true);
   if (f.source === 'mine') { Create.describe(f.id, box); return; }
+  if (f.source === 'tree') {
+    const p = f.properties;
+    add('strong', p.name);
+    const dl = add('dl', '');
+    [['Species', p.latin], ['Height', p.h.toFixed(1) + ' m' + (p.guess ? ', estimated' : '')], ['Crown', p.d.toFixed(1) + ' m wide' + (p.guess ? ', estimated' : '')], ['City ID', 'Tree ' + f.id]].forEach(([a, b]) => { add('dt', a, dl); add('dd', b, dl); });
+    add('p', p.guess ? 'A size is missing or impossible in the city list. It was estimated from similar trees.' : 'From the city tree list, 31 March 2026. The recorded size can be some years old.');
+    return;
+  }
   const p = f.properties, m = n => Number(n).toFixed(1) + ' m';
   add('strong', m(p.h) + ' high');
   const dl = add('dl', '');
@@ -126,6 +134,16 @@ async function realistic(yes) {
   if (yes && $('uncertain').checked) { $('uncertain').checked = false; $('uncertain').onchange({target: $('uncertain')}); }
   $('real').setAttribute('aria-pressed', yes);
   $('realnote').hidden = !yes; $('surveykey').hidden = yes;
+  $('treebutton').disabled = !yes;
+  await green(yes && wanted);
+}
+
+// The public trees, shown in the realistic view.
+let wanted = true;
+async function green(yes) {
+  try { await Trees.show(yes); } catch (e) { console.error(e); yes = false; say('The trees did not load. Check the connection and try again.', true); }
+  $('treebutton').setAttribute('aria-pressed', yes);
+  $('treenote').hidden = !yes;
 }
 
 // Start on the buildings in view while the background map is still on its way.
@@ -133,7 +151,7 @@ function early() {
   const h = location.hash.slice(1).split('/').map(Number), at = h.length > 2 && h.every(isFinite) ? {zoom: h[0], center: [h[2], h[1]]} : PLACES.duomo, z = Math.max(11, Math.min(15, Math.floor(at.zoom))), n = 2 ** z;
   const x = Math.floor((at.center[0] + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(at.center[1] * Math.PI / 180)) / Math.PI) / 2 * n), name = z + '_' + x + '_' + y;
   if (known.has(name)) loadTile(name).catch(() => {});
-  City.load().catch(() => {});
+  City.load().catch(() => {}); Trees.load().catch(() => {});
 }
 
 async function start() {
@@ -165,6 +183,7 @@ async function start() {
     Around.start(map, cityTile, before);
     Site.start(map, cityTile, before, officialColour(false), CREDIT, () => { Transport.drop(); show(null); });
     $('real').disabled = false;
+    $('treebutton').onclick = () => { wanted = !Trees.on(); show(null); green(wanted); };
     $('real').onclick = () => realistic(!City.on());
     if (!light) realistic(true);
     $('uncertain').onchange = async e => { if (e.target.checked) await realistic(false); ['dbt', 'cut'].forEach(l => map.setPaintProperty(l, 'fill-extrusion-color', officialColour(e.target.checked))); };

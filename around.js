@@ -166,9 +166,9 @@ const Around = (() => {
     const g = {o, ring, wide, land, around: [[wide, ring]], site: Site.box(ring), box: Site.box(wide)};
     const middle = Geo.fromUtm(c[1] / c[0] + o[0], c[2] / c[0] + o[1]);
     const safe = p => p.catch(e => { console.warn(e); return null; });
-    const [built, base, transport] = await Promise.all([buildings(s, g), safe(surroundings(g)), safe(Transport.near(middle, HOUR))]);
+    const [built, trees, base, transport] = await Promise.all([buildings(s, g), safe(Trees.count([wide, ring], o)), safe(surroundings(g)), safe(Transport.near(middle, HOUR))]);
     const edge = wide.map(p => Geo.fromUtm(p[0] + o[0], p[1] + o[1])), area = window.DBT_META.area, polys = area.type === 'MultiPolygon' ? area.coordinates : [area.coordinates];
-    return {built, base, transport, edge, land, outside: edge.some(p => !polys.some(q => within(p, q)))};
+    return {built, trees, base, transport, edge, land, outside: edge.some(p => !polys.some(q => within(p, q)))};
   }
 
   // Share of places in Milan with a lower value, to the nearest 5%.
@@ -201,6 +201,7 @@ const Around = (() => {
     row('Next door', b.beside ? 'Typically ' + h(b.beside.height) + ', about ' + Math.max(1, Math.round(b.beside.height / FLOOR)) + ' floors' : 'No buildings within ' + BESIDE + ' m', b.beside && 'From ' + h(b.beside.low) + ' to ' + h(b.beside.high));
     if (b.count) row('Heights', 'Typically ' + h(b.height) + ', highest ' + h(b.highest), compare(rank('height', b.height)));
     row('Built-up', n0(b.cover) + '% of the land', compare(cover));
+    if (a.trees) row('Public trees', n0(a.trees[0] - a.trees[1]) + ' around it, ' + n0(a.trees[1]) + ' on the site');
     if (base) {
       row('Green', base.green === null ? 'Could not be measured' : n0(base.green) + '% of the land');
       row('Nearest park', base.park ? (base.park.name || 'Unnamed park') + ', ' + metres(base.park.far) : 'None within 1 km');
@@ -214,16 +215,16 @@ const Around = (() => {
       if (t.bus.length) row('Buses', t.bus.slice(0, 8).join(', ') + (t.bus.length > 8 ? ' and ' + (t.bus.length - 8) + ' more' : ''));
       row('Service', n0(t.trips) + ' trips, 8:00 to 9:00', compare(busy));
     }
-    const missing = [!base && 'the background map', !t && 'the timetable'].filter(Boolean);
+    const missing = [!a.trees && 'the tree list', !base && 'the background map', !t && 'the timetable'].filter(Boolean);
     if (missing.length) add('p', 'Could not read ' + missing.join(' and ') + '. Click Look around twice to try again.', box, '').className = 'warn';
     if (a.outside) add('p', 'Part of this area is outside Milan. Buildings there are not counted, so there is no comparison.', box).className = 'warn';
     if (b.beside) { const u = add('button', 'Use the height next door', box); u.type = 'button'; u.onclick = () => { Create.floorsFor(b.beside.height); }; }
     const d = add('details', '', box); add('summary', 'How this is measured', d);
-    add('p', 'Next door means within ' + BESIDE + ' m of the border. Heights, built-up and green cover ' + REACH + ' m around the site (dashed line), without the site itself. Lines and trips are those stopping within 500 m of its middle on a Wednesday. Distances are straight lines, not walks. Typical height: half of the built area is lower. Milan is compared at 5,000 random buildings. Buildings are from 2020; parks, streets, water and railways are from OpenStreetMap.', d);
+    add('p', 'Next door means within ' + BESIDE + ' m of the border. Heights, built-up and green cover ' + REACH + ' m around the site (dashed line), without the site itself. Lines and trips are those stopping within 500 m of its middle on a Wednesday. Distances are straight lines, not walks. Typical height: half of the built area is lower. Milan is compared at 5,000 random buildings. Buildings are from 2020; public trees are from the city list of March 2026; parks, streets, water and railways are from OpenStreetMap.', d);
   }
 
   async function look() {
-    if (open && site.around) { open = false; if (!site.around.base || !site.around.transport) site.around = null; draw(); return; }
+    if (open && site.around) { open = false; if (!site.around.trees || !site.around.base || !site.around.transport) site.around = null; draw(); return; }
     open = true;
     if (!site.around) {
       const mine = ++job, s = site;

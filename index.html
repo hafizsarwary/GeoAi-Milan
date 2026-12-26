@@ -103,10 +103,12 @@
   <div class="row">
     <button id="tilt" aria-pressed="true">3D view</button>
     <button id="real" aria-pressed="false" disabled>Realistic</button>
+    <button id="treebutton" aria-pressed="false" disabled>Trees</button>
     <button id="transport" aria-pressed="false" disabled>Transport</button>
     <label><input type="checkbox" id="uncertain"> <span id="uncertainlabel">Highlight uncertain heights</span></label>
   </div>
   <p id="realnote" hidden>Shapes and heights are surveyed. Colours, windows, shops and roof tiles are drawn by the app, not real.</p>
+  <p id="treenote" hidden>Public trees stand in their real places, with their recorded size. Private gardens are not in the city list.</p>
   <ul id="legend">
     <li id="surveykey"><i class="official"></i>City survey, 2020</li>
     <li id="osmkey" hidden><i class="osm"></i>OpenStreetMap, less certain</li>
@@ -139,6 +141,7 @@
 <script src="data/scale.js"></script>
 <script src="around.js"></script>
 <script src="vendor/city-worker.js"></script>
+<script src="trees.js"></script>
 <script src="city.js"></script>
 <script src="scene.js"></script>
 <script src="reader.js"></script>

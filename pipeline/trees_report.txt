@@ -1,0 +1,11 @@
+GeoAI Milano tree report
+
+Trees in the city list, all on the map: 248253
+Kinds: 425
+Height missing or outside 1 to 45 m: 1127
+Crown missing, outside 0.3 to 30 m, or over 2.5 times the height: 2936
+Trees with an estimated size: 2971 (1.2%)
+Trees with the same recorded size, 5 m high with a 2 m crown: 55103 (22%)
+Files: 261, 2.7 MB
+
+Data: Comune di Milano, trees managed by the city, 31 March 2026

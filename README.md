@@ -7,7 +7,8 @@ building, park or warehouse, and see it there in 3D.
 addresses and coordinates, a tool to draw and measure a site, and a text box
 or form that puts a detailed building, park or warehouse on it, and a day of
 public transport. It also measures what surrounds a site.
-Buildings have a realistic look, without photos.
+Buildings have a realistic look, without photos, and 248,253 public trees stand
+in their real places.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -23,6 +24,21 @@ colours show heights. Phones start with the survey view, which is lighter.
   distance from the Duomo, so single buildings can be wrong. Twelve landmarks are
   set by hand. See `pipeline/city_looks.py` and `city.js`.
 - Shadows fall on the ground only. From far away, small low parts are left out.
+
+## Trees
+**Trees** shows the trees managed by the city (list of 31 March 2026), in the
+realistic view. Click a tree for its species and size.
+- **Real:** position, species, height and crown width. In a sample of 60,000,
+  0.08% stand inside a surveyed building, so the positions fit.
+- **Estimated:** 2,971 trees (1.2%) have a missing or impossible size. They get
+  the middle value of similar trees, and say so when clicked.
+- **Possibly old:** 22% have the same recorded size, 5 m high with a 2 m crown.
+  Many were planted recently; others may have grown since.
+- **Missing:** private gardens and courtyards.
+- **Drawn by the app:** leaves, trunk and crown shape, in summer green.
+
+Trees give way to what you create. `trees.js` draws them;
+`pipeline/build_trees.py` builds the files from the city's CSV.
 
 ## Find a place
 Type and press Enter:
@@ -147,6 +163,7 @@ are in `pipeline/libs.js`). The yellow survey view loads only when it is shown.
 - Code: MIT (see `LICENSE`).
 - Buildings: Comune di Milano, Creative Commons Attribution. The portal shows
   both CC BY 4.0 and CC BY 2.5 IT; both allow reuse with credit.
+- Trees: Comune di Milano, dataset DS2484, CC BY 4.0, adapted.
 - Timetable: AMAT / ATM, published by the Comune di Milano, Creative Commons Attribution, adapted.
 - Background map: OpenFreeMap, OpenMapTiles, data (c) OpenStreetMap contributors (ODbL).
 - MapLibre GL JS: BSD-3-Clause. Titillium Web: OFL-1.1.

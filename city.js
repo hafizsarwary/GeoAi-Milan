@@ -5,6 +5,7 @@
 'use strict';
 const City = (() => {
   const STRIDE = 20, KEEP = 60, SUN = [-0.45, 0.6, 0.66];     // light from the south-west; y points south
+  let planted = [];
   let map, readTile, gl, walls, shade, ground, picker, on = false, looks = null, selected = -1;
   let hidden = new Set(), rest = [], tiles = new Map(), wanted = [], version = 0, frame = null, plane = null;
   const saved = [];
@@ -285,7 +286,7 @@ const City = (() => {
     id: 'city', type: 'custom', renderingMode: '3d',
     onAdd(_, context) {
       gl = context;
-      walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND); picker = compile(VERTEX, PICK);
+      walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND); picker = compile(VERTEX, PICK); planted = Trees.start(map, gl, compile);
       plane = {vao: gl.createVertexArray(), buffer: gl.createBuffer()};
       gl.bindVertexArray(plane.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plane.buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -293,7 +294,8 @@ const City = (() => {
     prerender(_, args) {                  // shadows on the ground, drawn small and aside
       if (!on) return;
       now = choose();
-      ready = [walls, shade, ground, picker].map(finish).every(Boolean);
+      Trees.choose(args.defaultProjectionData.mainMatrix);
+      ready = [walls, shade, ground, picker, ...planted].map(finish).every(Boolean); Trees.ready = ready;
       if (!ready) { map.triggerRepaint(); return; }
       if (!shadows()) return;
       const w = Math.ceil(gl.drawingBufferWidth / 2), h = Math.ceil(gl.drawingBufferHeight / 2);
@@ -308,6 +310,7 @@ const City = (() => {
       gl.viewport(0, 0, w, h); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
       paint(shade, args.defaultProjectionData.mainMatrix, now, [0.5, -0.66]);
+      Trees.shade([0.5, -0.66]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     },
     render(_, args) {
@@ -317,6 +320,7 @@ const City = (() => {
       gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(FRONT());
       paint(walls, m, now, [0, 0]);
       gl.disable(gl.CULL_FACE); gl.frontFace(gl.CCW);
+      Trees.draw();
       if (!shadows() || !frame) return;
       const c = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()), r = 16 / 2 ** map.getZoom(), o = new Float32Array(16);
       for (let i = 0; i < 4; i++) { o[i] = m[i] * r; o[4 + i] = m[4 + i] * r; o[8 + i] = m[8 + i]; o[12 + i] = m[i] * c.x + m[4 + i] * c.y + m[12 + i]; }
@@ -398,12 +402,14 @@ const City = (() => {
     gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST); gl.disable(gl.SCISSOR_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.depthRange(0, 1); gl.colorMask(true, true, true, true);
     gl.clearColor(1, 1, 1, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(FRONT()); paint(picker, last.defaultProjectionData.mainMatrix, now, [0, 0]); gl.disable(gl.CULL_FACE); gl.frontFace(gl.CCW);
+    Trees.pick();                         // alpha 0.5
     Scene.draw(last);                     // what the visitor created may stand in front (alpha 1)
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     map.painter.context.setDirty(); map.painter.setBaseState(); map.triggerRepaint();
-    if (out[3]) return 'mine';
     const id = out[0] + 256 * out[1] + 65536 * out[2];
+    if (out[3] > 200) return 'mine';
+    if (out[3]) return Trees.find(id);
     if (id === 0xffffff) return null;
     const cut = rest.find(f => f.id === id);
     if (cut) return {source: 'city', id, properties: cut.properties};
@@ -414,7 +420,7 @@ const City = (() => {
     return null;
   }
 
-  return {load, pick, start(m, tile, before) { map = m; readTile = tile; map.addLayer(layer, before); }, show, hide, on: () => on,
+  return {load, pick, metres, place, start(m, tile, before) { map = m; readTile = tile; map.addLayer(layer, before); }, show, hide, on: () => on,
     select: id => { selected = id ?? -1; map.triggerRepaint(); },
     test: () => ({ready: ready && !active && !wanted.length && now.every(([t]) => t.ready), tiles: now.length, triangles: now.reduce((s, [t]) => s + (t.count || 0) / 3, 0), mb: Math.round([...tiles.values()].reduce((s, t) => s + (t.bytes || 0), 0) / 1e6)})};
 })();

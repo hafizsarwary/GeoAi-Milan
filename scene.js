@@ -322,6 +322,7 @@ const Scene = (() => {
   }
 
   function update(list) {                 // list: [{o, shape}]
+    Trees.hide(list.map(x => x.shape));
     const next = new Map(), stores = list.filter(x => x.o.kind === 'warehouse').map(x => yard(x.o));
     for (const {o, shape} of list) {
       const b = Site.box(shape.flat(2)), yards = o.kind !== 'park' ? [] : stores.filter(y => { const c = Site.box(y[0]); return c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1]; });
