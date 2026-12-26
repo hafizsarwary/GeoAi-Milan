@@ -102,7 +102,7 @@ function addLayers(base) {
   return before;
 }
 
-const mark = (f, on) => map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
+const mark = (f, on) => f.source === 'mine' ? Scene.select(on ? f.id : null) : map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
 function show(f) {
   if (selected) mark(selected, false);
   selected = f ? {id: f.id, source: f.source} : null;

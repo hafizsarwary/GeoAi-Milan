@@ -3,9 +3,9 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 5):** 237,410 real building units, all of Milan, a search for
+**Now (step 6):** 237,410 real building units, all of Milan, a search for
 addresses and coordinates, a tool to draw and measure a site, and a form that
-puts a building, park or warehouse on it.
+puts a detailed building, park or warehouse on it.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -37,6 +37,16 @@ size, or fill the whole site. The app finds a free spot inside the border, lined
 up with its sides unless you give an angle (degrees, anticlockwise from east).
 If the object does not fit, it says which size would. Buildings and warehouses
 never overlap, and a park gives way to what stands on it.
+
+How they look (`scene.js`):
+- **Building:** a row of windows on every floor, an entrance on the longest side
+  and a flat or pitched roof. With a pitched roof, floors give the wall height
+  and the roof comes on top.
+- **Park:** grass, paths and trees. Leave **Trees** empty for a natural number.
+- **Warehouse:** a pitched roof and loading doors on a long side. The height you
+  give is the highest point of the roof. In a park, the doors get a paved yard.
+
+Windows, doors and trees are illustrations, not a design.
 
 **Download GeoJSON** saves everything you created, with sizes in metres. Sizes
 are UTM 32N grid metres; on the ground they are about 0.04% longer. These are
@@ -73,4 +83,5 @@ Download DBT 2020 from the
   both CC BY 4.0 and CC BY 2.5 IT; both allow reuse with credit.
 - Background map: OpenFreeMap, OpenMapTiles, data (c) OpenStreetMap contributors (ODbL).
 - MapLibre GL JS: BSD-3-Clause. Titillium Web: OFL-1.1.
-  Terra Draw and polygon-clipping: MIT. vector-tile and pbf: BSD-3-Clause. See `vendor/`.
+  Terra Draw and polygon-clipping: MIT. vector-tile and pbf: BSD-3-Clause.
+  earcut: ISC. See `vendor/`.

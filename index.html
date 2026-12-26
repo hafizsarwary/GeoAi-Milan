@@ -69,6 +69,8 @@
         <label class="sized">Depth (m)<input id="depth" type="number" min="2" max="1000" step="any"></label>
         <label class="for-building">Floors<input id="floors" type="number" min="1" max="80" step="1" value="6"></label>
         <label class="for-building">Floor height (m)<input id="storey" type="number" min="2" max="10" step="any" value="3.2"></label>
+        <label class="for-building">Roof<select id="roof"><option value="flat">Flat</option><option value="pitched">Pitched</option></select></label>
+        <label class="for-park">Trees<input id="trees" type="number" min="0" max="2000" step="1" placeholder="auto"></label>
         <label class="for-warehouse">Height (m)<input id="height" type="number" min="2" max="60" step="any" value="10"></label>
         <label class="sized">Turn (°)<input id="turn" type="number" min="-180" max="180" step="any" placeholder="auto"></label>
         <label>Colour<input id="colour" type="color"></label>
@@ -96,6 +98,7 @@
 <script src="geo.js"></script>
 <script src="search.js"></script>
 <script src="site.js"></script>
+<script src="scene.js"></script>
 <script src="create.js"></script>
 <script src="app.js"></script>
 </body>

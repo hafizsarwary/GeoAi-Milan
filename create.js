@@ -1,4 +1,4 @@
-/* GeoAI Milano, step 5: put a building, park or warehouse on a site.
+/* GeoAI Milano, put a building, park or warehouse on a site.
    MIT licence. Sizes are metres in UTM 32N (EPSG:7791). */
 'use strict';
 const Create = (() => {
@@ -82,9 +82,9 @@ const Create = (() => {
 
   function make(site) {
     const k = kind(), o = {id: next, kind: k, site, colour: el('colour').value};
-    if (k === 'building') { o.floors = read('floors', 'Floors'); o.storey = read('storey', 'Floor height'); o.height = +(o.floors * o.storey).toFixed(2); }
-    if (k === 'warehouse') { o.floors = 1; o.height = read('height', 'Height'); }
-    if (k === 'park') o.height = 0;
+    if (k === 'building') { o.floors = read('floors', 'Floors'); o.storey = read('storey', 'Floor height'); o.walls = o.height = +(o.floors * o.storey).toFixed(2); o.roof = el('roof').value; }
+    if (k === 'warehouse') { o.floors = 1; o.walls = o.height = read('height', 'Height'); o.roof = 'pitched'; }
+    if (k === 'park') { o.height = 0; o.trees = el('trees').value === '' ? null : read('trees', 'Trees'); }
     const z = site.utm[0], ring = site.utm.map(p => [p[0] - z[0], p[1] - z[1]]);
     const b = Site.box(site.utm), close = x => { const c = Site.box(x.shape.flat(2)); return c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1]; };
     const near = solids().filter(close).map(s => s.shape.map(p => p.map(r => r.map(q => [q[0] - z[0], q[1] - z[1]]))));
@@ -111,6 +111,11 @@ const Create = (() => {
       o.shape = [[c]];
     }
     o.shape = o.shape.map(p => p.map(r => r.map(q => [q[0] + z[0], q[1] + z[1]])));
+    if (o.roof === 'pitched') {           // a warehouse height is its highest point
+      o.plan = Scene.roofPlan(o.shape, k, o.walls, o.height);
+      o.walls = o.plan.eaves;
+      o.height = +(o.plan.eaves + o.plan.rise).toFixed(2);
+    }
     next++;
     objects.push(o);
     return o;
@@ -129,12 +134,18 @@ const Create = (() => {
     const base = Site.area(visible(o)), rows = [];
     if (o.width) rows.push(['Size', m(o.width, 2) + ' × ' + m(o.depth, 2) + ' m']);
     if (o.height) rows.push(['Height', m(o.height, 2) + ' m' + (o.kind === 'building' ? ', ' + o.floors + ' floor' + (o.floors > 1 ? 's' : '') : '')]);
+    if (o.roof === 'pitched') rows.push(['Walls', m(o.walls, 2) + ' m, then a pitched roof']);
     rows.push([o.kind === 'park' ? 'Area' : 'Footprint', Site.size(base)]);
+    if (o.garden) rows.push(['Trees', o.garden.trees.length.toLocaleString('en')]);
+    if (o.kind === 'warehouse') rows.push(['Loading doors', String(doors(o))]);
     if (o.kind === 'building') rows.push(['Floor area', Site.size(base * o.floors)]);
     return rows;
   }
 
+  const doors = o => Scene.doorsOn(Scene.dockWall(o.shape, o.site.utm).l);
+
   function draw() {
+    Scene.update(objects.map(o => ({o, shape: visible(o)})).filter(x => x.shape.length));
     map.getSource('mine').setData({type: 'FeatureCollection', features: objects.map(o => ({
       type: 'Feature', id: o.id, properties: {colour: o.colour, h: o.height || 0.3},
       geometry: {type: 'MultiPolygon', coordinates: lonlat(visible(o))}}))});
@@ -181,7 +192,7 @@ const Create = (() => {
   function download() {
     const features = objects.map(o => {
       const g = lonlat(visible(o));
-      return {type: 'Feature', id: o.id, properties: {type: o.kind, width_m: o.width ?? null, depth_m: o.depth ?? null, height_m: o.height, floors: o.floors ?? null,
+      return {type: 'Feature', id: o.id, properties: {type: o.kind, width_m: o.width ?? null, depth_m: o.depth ?? null, height_m: o.height, walls_m: o.walls ?? null, roof: o.roof ?? null, floors: o.floors ?? null, trees: o.garden ? o.garden.trees.length : null, loading_doors: o.kind === 'warehouse' ? doors(o) : null,
         footprint_m2: +Site.area(visible(o)).toFixed(2), turn_deg: o.turn ?? null, colour: o.colour, status: 'idea, not a real plan'},
         geometry: g.length === 1 ? {type: 'Polygon', coordinates: g[0]} : {type: 'MultiPolygon', coordinates: g}};
     });
@@ -197,6 +208,7 @@ const Create = (() => {
     if (fresh) { el('colour').value = KINDS[k].colour; el('width').value = KINDS[k].width; el('depth').value = KINDS[k].depth; say(''); }
     document.querySelectorAll('#make .sized').forEach(x => { x.hidden = fill; });
     document.querySelectorAll('#make .for-building').forEach(x => { x.hidden = k !== 'building'; });
+    document.querySelectorAll('#make .for-park').forEach(x => { x.hidden = k !== 'park'; });
     document.querySelectorAll('#make .for-warehouse').forEach(x => { x.hidden = k !== 'warehouse'; });
     el('makeit').textContent = 'Create ' + k;
   }
@@ -207,8 +219,8 @@ const Create = (() => {
     map = mapThere;
     map.addSource('mine', {type: 'geojson', data: {type: 'FeatureCollection', features: []}, maxzoom: 17});
     map.addLayer({id: 'mine', type: 'fill-extrusion', source: 'mine', paint: {
-      'fill-extrusion-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#b3202c', ['get', 'colour']],
-      'fill-extrusion-height': ['get', 'h']}}, label);
+      'fill-extrusion-opacity': 0, 'fill-extrusion-height': ['get', 'h']}}, label);   // only for clicks; Scene draws them
+    Scene.start(map, label);
     el('kind').onchange = () => form(true);
     el('fill').onchange = () => form(false);
     el('make').noValidate = true;
@@ -221,7 +233,8 @@ const Create = (() => {
       const before = site.hidden;
       Site.clear(site);
       draw(); Site.refresh();
-      say(KINDS[o.kind].name + ' created.' + (site.hidden && !before ? ' The existing buildings on the site are hidden.' : ''));
+      say(KINDS[o.kind].name + ' created.' + (site.hidden && !before ? ' The existing buildings on the site are hidden.' : '')
+        + (o.trees && o.garden && o.garden.trees.length < o.trees ? ' There is room for ' + o.garden.trees.length + ' trees.' : ''));
     };
     el('download').onclick = download;
     form(true);
