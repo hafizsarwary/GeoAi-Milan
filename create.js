@@ -121,6 +121,59 @@ const Create = (() => {
     return o;
   }
 
+  // Make what the form says, and draw it.
+  function add(site) {
+    const o = make(site), before = site.hidden;
+    Site.clear(site);
+    draw(); Site.refresh();
+    return {o, text: KINDS[o.kind].name + ' created.' + (site.hidden && !before ? ' The existing buildings on the site are hidden.' : '')
+      + (o.trees && o.garden && o.garden.trees.length < o.trees ? ' There is room for ' + o.garden.trees.length + ' trees.' : '')};
+  }
+
+  // A sentence fills in the form, so both ways give the same result.
+  function fillForm(r) {
+    document.querySelector('#kind input[value=' + r.kind + ']').checked = true;
+    form(true);
+    el('fill').checked = !!r.fill;
+    const set = (id, v) => { el(id).value = v ?? ''; };
+    if (!r.fill) { set('width', r.width); set('depth', r.depth); }
+    set('turn', r.turn); set('trees', r.trees);
+    if (r.kind === 'building') { set('floors', r.floors); set('storey', r.storey); el('roof').value = r.roof; }
+    if (r.kind === 'warehouse') set('height', r.height);
+    if (r.colour) el('colour').value = r.colour;
+    form(false);
+  }
+
+  async function fromText() {
+    const text = el('words').value.trim(), site = Site.get();
+    if (!site || Site.busy()) return;
+    if (!text) { say('Write what you want to create first.', true); return; }
+    let got = Reader.read(text), by = '';
+    if (AI.ready()) {
+      el('tellit').disabled = true; say('The AI is reading…');
+      try { const a = Reader.fromAI(await AI.read(text), text); if (a.list.length) { got = a; by = 'Read by the AI. '; } else by = 'The AI found nothing, so the simple reader was used. '; }
+      catch (x) { console.warn(x); by = 'The AI did not answer, so the simple reader was used. '; }
+      el('tellit').disabled = false;
+      if (Site.get() !== site || Site.busy()) { say('The site changed. Try again.', true); return; }
+    }
+    if (!got.list.length) {
+      say([...got.notes, 'Name a building, a park or a warehouse. For example: a 6-floor building, 25 by 15 m.' + (AI.possible() && !AI.ready() ? ' For other languages or free text, turn on the AI below.' : '')].join(' '), true);
+      return;
+    }
+    const lines = [];
+    let failed = '';
+    for (const r of got.list) {
+      fillForm(r);
+      try {
+        const {o, text: done} = add(site), f = Object.fromEntries(facts(o));
+        lines.push(KINDS[o.kind].name + ': ' + (f.Size || f.Area || f.Footprint) + (f.Height ? ', ' + f.Height.replace(/ m/, ' m high') : '') + (o.garden ? ', ' + f.Trees + ' trees' : '') + '.'
+          + (r.chosen.length ? ' I chose ' + r.chosen.join(', ') + '.' : '') + done.replace(/^.*? created\./, ''));
+      } catch (x) { failed = KINDS[r.kind].name + ' not created: ' + x.message; break; }
+    }
+    const left = got.list.length - lines.length - 1;
+    say([by + lines.join('\n'), failed + (failed && left > 0 ? ' ' + left + ' more not tried.' : ''), ...got.notes].filter(Boolean).join('\n'), !!failed);
+  }
+
   // A park gives way to whatever stands on it.
   function visible(o) {
     if (o.kind !== 'park') return o.shape;
@@ -226,16 +279,17 @@ const Create = (() => {
     el('make').noValidate = true;
     el('make').onsubmit = e => {
       e.preventDefault();
-      const site = Site.get();
-      if (!site || Site.busy()) return;
-      let o;
-      try { o = make(site); } catch (x) { say(x.message, true); return; }
-      const before = site.hidden;
-      Site.clear(site);
-      draw(); Site.refresh();
-      say(KINDS[o.kind].name + ' created.' + (site.hidden && !before ? ' The existing buildings on the site are hidden.' : '')
-        + (o.trees && o.garden && o.garden.trees.length < o.trees ? ' There is room for ' + o.garden.trees.length + ' trees.' : ''));
+      if (!Site.get() || Site.busy()) return;
+      try { const r = add(Site.get()); say(r.text); } catch (x) { say(x.message, true); }
     };
+    el('tell').onsubmit = e => { e.preventDefault(); fromText(); };
+    el('words').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el('tell').requestSubmit(); } };
+    el('aistart').onclick = async () => {
+      el('aistart').disabled = true;
+      try { await AI.start(p => { el('ainote').textContent = p; }); el('aistart').hidden = true; el('ainote').textContent = 'The AI is on. It reads your next text.'; }
+      catch (x) { console.warn(x); el('aistart').disabled = false; el('ainote').textContent = x.message; }
+    };
+    if (!AI.possible()) { el('aistart').hidden = true; el('ainote').textContent = 'This browser cannot run the AI. Simple sentences still work.'; }
     el('download').onclick = download;
     form(true);
   }

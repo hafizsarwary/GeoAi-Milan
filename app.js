@@ -89,6 +89,8 @@ function addLayers(base) {
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]}}, before);
       $('osmkey').hidden = false;
     }
+    // One-way arrows show through the roofs.
+    base.layers.filter(l => /one_?way/i.test(l.id)).forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
     // Shops, bins and similar icons hide the map: keep only public transport.
     base.layers.filter(l => l['source-layer'] === 'poi' && !/transit/.test(l.id)).forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
   } else {

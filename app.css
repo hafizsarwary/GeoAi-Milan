@@ -67,3 +67,12 @@ button:disabled{opacity:.5;cursor:default}
 #objects li{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:4px 0;align-items:center}
 .mine{background:#3f7cac}
 @media(max-width:600px){.fields input,.fields select{font-size:16px;height:38px}}
+h3{font-size:16px;font-weight:600;margin:10px 0 4px}
+#tell label{font-weight:600}
+#words{box-sizing:border-box;width:100%;font:inherit;color:inherit;border:1px solid var(--ink);padding:5px 8px;margin:4px 0;resize:vertical;display:block}
+#words::placeholder{color:#766f66}
+#words:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#tellit{background:var(--ink);color:#fff}
+#makehint{white-space:pre-line}
+#ainote:empty{display:none}
+@media(max-width:600px){#words{font-size:16px}}

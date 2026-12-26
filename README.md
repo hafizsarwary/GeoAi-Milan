@@ -3,9 +3,9 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 6):** 237,410 real building units, all of Milan, a search for
-addresses and coordinates, a tool to draw and measure a site, and a form that
-puts a detailed building, park or warehouse on it.
+**Now (step 7):** 237,410 real building units, all of Milan, a search for
+addresses and coordinates, a tool to draw and measure a site, and a text box
+or form that puts a detailed building, park or warehouse on it.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -38,7 +38,19 @@ up with its sides unless you give an angle (degrees, anticlockwise from east).
 If the object does not fit, it says which size would. Buildings and warehouses
 never overlap, and a park gives way to what stands on it.
 
-How they look (`scene.js`):
+### From a sentence
+Write, for example, *A 60 x 30 m warehouse, 10 m high, and a park with 50 trees
+around it*. The sentence fills in the form, so both give the same result.
+- **Simple reader** (`reader.js`): always on, English and Italian, no AI. It
+  says which values it chose itself and which numbers it did not understand.
+- **AI** (`ai.js`, optional): an open model, Qwen2.5 1.5B Instruct, that runs in
+  the visitor's browser with WebLLM. It is downloaded once, about 1 GB, from
+  Hugging Face (its program comes from GitHub), and needs a browser with WebGPU.
+  The text is not sent anywhere. The AI only fills in the form, and numbers that
+  are not in the text are ignored. Small models make mistakes: check the result.
+
+### How they look
+Drawn by `scene.js`:
 - **Building:** a row of windows on every floor, an entrance on the longest side
   and a flat or pitched roof. With a pitched roof, floors give the wall height
   and the roof comes on top.
@@ -84,4 +96,5 @@ Download DBT 2020 from the
 - Background map: OpenFreeMap, OpenMapTiles, data (c) OpenStreetMap contributors (ODbL).
 - MapLibre GL JS: BSD-3-Clause. Titillium Web: OFL-1.1.
   Terra Draw and polygon-clipping: MIT. vector-tile and pbf: BSD-3-Clause.
-  earcut: ISC. See `vendor/`.
+  earcut: ISC. WebLLM: Apache-2.0.
+- AI model, not included here: Qwen2.5 1.5B Instruct, Apache-2.0. See `vendor/`.
