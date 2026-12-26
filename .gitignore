@@ -1,0 +1,6 @@
+# Source data: download it from the city portal (see README)
+dbt_un_vol/
+UN_VOL.*
+*.zip
+*.rar
+__pycache__/
