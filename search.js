@@ -39,11 +39,12 @@ const Search = (() => {
 
   function unpin() { if (marker) marker.remove(); marker = null; }
 
-  function label(r) {
+  function label(r, numbered) {
     const a = r.address || {};
     const street = a.road ? a.road + (a.house_number ? ' ' + a.house_number : '') : '';
     const area = a.neighbourhood || a.quarter || a.suburb || '';
-    const parts = [r.name && r.name !== a.road ? r.name : '', street, area, a.postcode].filter(Boolean);
+    // For a full address, name the address and not a shop that stands there.
+    const parts = [r.name && r.name !== a.road && !(numbered && a.house_number) ? r.name : '', street, area, a.postcode].filter(Boolean);
     return [...new Set(parts)].join(', ') || r.display_name;
   }
 
@@ -83,18 +84,18 @@ const Search = (() => {
       return;
     }
     if (mine !== turn) return;
-    const seen = new Set();
-    list = list.filter(r => { const k = label(r); return !seen.has(k) && seen.add(k); });
-    if (!list.length) { note('Not found in Milan. Check the spelling, or try the street without the number.', true); return; }
     const number = /\b\d+[a-z]?\b/i.test(q.replace(/\b\d{5}\b/g, ''));
+    const seen = new Set();
+    list = list.filter(r => { const k = label(r, number); return !seen.has(k) && seen.add(k); });
+    if (!list.length) { note('Not found in Milan. Check the spelling, or try the street without the number.', true); return; }
     const pick = r => {
       const street = r.category === 'highway' || (number && !(r.address || {}).house_number && r.address && r.address.road && !r.name);
-      go(+r.lon, +r.lat, label(r), number && street ? 'The house number is not in OpenStreetMap, so this is the street only.' : '', true);
+      go(+r.lon, +r.lat, label(r, number), number && street ? 'The house number is not in OpenStreetMap, so this is the street only.' : '', true);
     };
     pick(list[0]);
     if (list.length > 1) list.forEach(r => {
       const li = document.createElement('li'), b = document.createElement('button');
-      b.type = 'button'; b.textContent = label(r); b.onclick = () => pick(r);
+      b.type = 'button'; b.textContent = label(r, number); b.onclick = () => pick(r);
       li.append(b); el('choices').append(li);
     });
   }

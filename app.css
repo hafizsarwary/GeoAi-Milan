@@ -42,3 +42,12 @@ input{accent-color:var(--red)}
 #choices{list-style:none;padding:0;margin:0}
 #choices button{width:100%;text-align:left;border:0;border-top:1px solid var(--line);padding:4px 0}
 @media(max-width:600px){#q{font-size:16px;padding:6px 8px}}
+[hidden]{display:none!important}
+h2{font-size:18px;font-weight:600;margin:0}
+summary{cursor:pointer;margin:6px 0}
+#site{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:8px 0;padding:8px 0}
+#site .row{margin:6px 0}
+#sitearea{font-size:28px;font-weight:600;line-height:1.1}
+#sitefacts{white-space:pre-line}
+#sitehint:empty{display:none}#sitehint.problem{color:var(--red);font-weight:600}
+button:disabled{opacity:.5;cursor:default}

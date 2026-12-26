@@ -3,8 +3,8 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 3):** 237,410 real building units, all of Milan, and a search for
-addresses and coordinates.
+**Now (step 4):** 237,410 real building units, all of Milan, a search for
+addresses and coordinates, and a tool to draw and measure a site.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -19,6 +19,16 @@ Coordinates are read in your browser. Address text is sent to the public
 [Nominatim](https://operations.osmfoundation.org/policies/nominatim/) service
 of OpenStreetMap, which allows one request per second for the whole site. A
 busy site needs its own address service.
+
+## Draw a site
+Draw a border or a rectangle, from 10 m² to 1 km². The panel shows its area,
+its border length and the surveyed buildings inside. **Hide buildings inside**
+clears the site; buildings that cross the border are cut there. **Copy for
+QGIS** copies an expression that gives the same area in QGIS.
+
+Areas are flat UTM 32N areas (EPSG:7791). The ellipsoidal area that QGIS shows
+by default is about 0.08% larger. In four test sites, the covered area was
+within 0.2% of the original city layer; only slivers under 7 m² were missed.
 
 ## Publish free with GitHub Pages
 1. Create a public repository and upload everything in this folder.
@@ -49,4 +59,5 @@ Download DBT 2020 from the
 - Buildings: Comune di Milano, Creative Commons Attribution. The portal shows
   both CC BY 4.0 and CC BY 2.5 IT; both allow reuse with credit.
 - Background map: OpenFreeMap, OpenMapTiles, data (c) OpenStreetMap contributors (ODbL).
-- MapLibre GL JS: BSD-3-Clause. Titillium Web: OFL-1.1. See `vendor/`.
+- MapLibre GL JS: BSD-3-Clause. Titillium Web: OFL-1.1.
+  Terra Draw and polygon-clipping: MIT. vector-tile and pbf: BSD-3-Clause. See `vendor/`.

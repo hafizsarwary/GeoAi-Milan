@@ -89,6 +89,8 @@ function addLayers(base) {
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]}}, before);
       $('osmkey').hidden = false;
     }
+    // Shops, bins and similar icons hide the map: keep only public transport.
+    base.layers.filter(l => l['source-layer'] === 'poi' && !/transit/.test(l.id)).forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
   } else {
     map.addSource('ground', {type: 'geojson', data: window.DBT_META.area});
     map.addLayer({id: 'ground', type: 'fill', source: 'ground', paint: {'fill-color': '#f7f6f2'}});
@@ -97,16 +99,18 @@ function addLayers(base) {
   map.addLayer({id: 'dbt', type: 'fill-extrusion', source: 'dbt', 'source-layer': 'dbt', paint: {
     'fill-extrusion-color': officialColour(false),
     'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'b']}}, before);
+  return before;
 }
 
+const mark = (f, on) => map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
 function show(f) {
-  if (selected !== null) map.setFeatureState({source: 'dbt', sourceLayer: 'dbt', id: selected}, {selected: false});
-  selected = f ? f.id : null;
+  if (selected) mark(selected, false);
+  selected = f ? {id: f.id, source: f.source} : null;
   const box = $('info');
   box.replaceChildren();
   const add = (tag, text, parent = box, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; };
   if (!f) { add('p', 'Click a yellow building to see its measurements.'); return; }
-  map.setFeatureState({source: 'dbt', sourceLayer: 'dbt', id: selected}, {selected: true});
+  mark(selected, true);
   const p = f.properties, m = n => Number(n).toFixed(1) + ' m';
   add('strong', m(p.h) + ' high');
   const dl = add('dl', '');
@@ -132,13 +136,14 @@ async function start() {
   map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
   map.on('error', e => { console.warn(e.error); if (e.sourceId === 'dbt') say('Some buildings did not load. Check the connection and move the map to try again.', true); else if (base) say('Part of the background map did not load. The buildings are not affected.', true); });
   map.on('load', () => {
-    addLayers(base);
+    const before = addLayers(base);
     say(base ? meta.units.toLocaleString('en') + ' building units from the city survey' : 'Background map unavailable. Showing the survey buildings only.', !base);
-    map.on('click', e => show(map.queryRenderedFeatures(e.point, {layers: ['dbt']})[0]));
-    map.on('mouseenter', 'dbt', () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', 'dbt', () => { map.getCanvas().style.cursor = ''; });
+    map.on('click', e => { if (!Site.busy()) show(map.queryRenderedFeatures(e.point, {layers: ['dbt', 'cut']})[0]); });
+    map.on('mouseenter', 'dbt', () => { if (!Site.busy()) map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'dbt', () => { if (!Site.busy()) map.getCanvas().style.cursor = ''; });
     Search.start(map);
-    $('uncertain').onchange = e => map.setPaintProperty('dbt', 'fill-extrusion-color', officialColour(e.target.checked));
+    Site.start(map, cityTile, before, officialColour(false), () => show(null));
+    $('uncertain').onchange = e => ['dbt', 'cut'].forEach(l => map.setPaintProperty(l, 'fill-extrusion-color', officialColour(e.target.checked)));
   });
   map.on('pitchend', () => $('tilt').setAttribute('aria-pressed', map.getPitch() > 5));
   $('tilt').setAttribute('aria-pressed', map.getPitch() > 5);

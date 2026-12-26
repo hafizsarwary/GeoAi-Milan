@@ -22,6 +22,8 @@
   </form>
   <p id="found" role="status"></p>
   <ul id="choices" aria-label="Other results"></ul>
+  <details>
+    <summary>Landmarks</summary>
   <div class="row" id="places" role="group" aria-label="Go to">
     <button data-place="duomo">Duomo</button>
     <button data-place="velasca">Torre Velasca</button>
@@ -31,6 +33,26 @@
     <button data-place="citylife">CityLife</button>
     <button data-place="area">Whole city</button>
   </div>
+  </details>
+  <section id="site">
+    <h2>Your site</h2>
+    <div class="row" id="newsite">
+      <button id="drawborder" disabled>Draw a border</button>
+      <button id="drawrect" disabled>Draw a rectangle</button>
+    </div>
+    <p id="sitehint" role="status"></p>
+    <div class="row" id="stopdraw" hidden><button id="canceldraw">Cancel</button> <span id="drawnarea"></span></div>
+    <div id="siteinfo" hidden>
+      <strong id="sitearea"></strong>
+      <p id="sitefacts"></p>
+      <div class="row">
+        <button id="hideinside" aria-pressed="false">Hide buildings inside</button>
+        <button id="editsite">Move corners</button>
+        <button id="copysite">Copy for QGIS</button>
+        <button id="deletesite">Delete</button>
+      </div>
+    </div>
+  </section>
   <div class="row">
     <button id="tilt" aria-pressed="true">3D view</button>
     <label><input type="checkbox" id="uncertain"> <span id="uncertainlabel">Highlight uncertain heights</span></label>
@@ -43,8 +65,10 @@
 </main>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="data/coverage.js"></script>
+<script src="vendor/libs.js"></script>
 <script src="geo.js"></script>
 <script src="search.js"></script>
+<script src="site.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
