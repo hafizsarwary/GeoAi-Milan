@@ -75,8 +75,14 @@ function officialColour(highlight) {
 }
 
 function addLayers(base) {
-  const label = map.getStyle().layers.find(l => l.type === 'symbol');
-  const before = label && label.id;
+  if (base) {
+    // One-way arrows show through the roofs.
+    base.layers.filter(l => /one_?way/i.test(l.id)).forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
+    // Shops, bins and similar icons hide the map: keep only public transport.
+    base.layers.filter(l => l['source-layer'] === 'poi' && !/transit/.test(l.id)).forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
+  }
+  // Look for the first label only after removing layers: buildings go below it.
+  const label = map.getStyle().layers.find(l => l.type === 'symbol'), before = label && label.id;
   if (base) {
     // OpenStreetMap buildings are drawn only outside the city survey area.
     const old = base.layers.filter(l => l['source-layer'] === 'building');
@@ -89,10 +95,6 @@ function addLayers(base) {
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]}}, before);
       $('osmkey').hidden = false;
     }
-    // One-way arrows show through the roofs.
-    base.layers.filter(l => /one_?way/i.test(l.id)).forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
-    // Shops, bins and similar icons hide the map: keep only public transport.
-    base.layers.filter(l => l['source-layer'] === 'poi' && !/transit/.test(l.id)).forEach(l => map.getLayer(l.id) && map.removeLayer(l.id));
   } else {
     map.addSource('ground', {type: 'geojson', data: window.DBT_META.area});
     map.addLayer({id: 'ground', type: 'fill', source: 'ground', paint: {'fill-color': '#f7f6f2'}});
@@ -137,9 +139,10 @@ async function start() {
   window.map = map;
   map.addControl(new maplibregl.NavigationControl({visualizePitch: true}));
   map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
-  map.on('error', e => { console.warn(e.error); if (e.sourceId === 'dbt') say('Some buildings did not load. Check the connection and move the map to try again.', true); else if (base) say('Part of the background map did not load. The buildings are not affected.', true); });
+  map.on('error', e => { console.warn(e.error); if (e.sourceId === 'dbt') say('Some buildings did not load. Check the connection and move the map to try again.', true); else if (base && e.sourceId) say('Part of the background map did not load. The buildings are not affected.', true); });
   map.on('load', () => {
     const before = addLayers(base);
+    if (!map.getLayer('dbt')) { say('The buildings could not be shown. Please reload the page.', true); return; }
     say(base ? meta.units.toLocaleString('en') + ' building units from the city survey' : 'Background map unavailable. Showing the survey buildings only.', !base);
     map.on('click', e => { if (Site.busy()) return; const f = map.queryRenderedFeatures(e.point, {layers: ['mine', 'dbt', 'cut']})[0]; if (f && f.source === 'mine') Create.open(f.id); show(f); if (f) $('info').scrollIntoView({block: 'nearest'}); });
     ['dbt', 'mine'].forEach(l => map.on('mouseenter', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = 'pointer'; }));
