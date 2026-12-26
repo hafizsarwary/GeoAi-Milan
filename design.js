@@ -1,13 +1,23 @@
 /* GeoAI Milano, step 11: design suggestions for a site. MIT licence.
-   Two sources give the same kind of plan: simple rules (free), or Claude, with
-   the visitor's own API key. The key stays in this browser and goes only to
-   api.anthropic.com. Whatever the source, this file builds the shapes, checks
+   Two sources give the same kind of plan: simple rules (free), or an AI (Mistral
+   or Claude) with the visitor's own API key. The key stays in this browser and
+   goes only to the company that made it. Whatever the source, this file builds the shapes, checks
    them against the border, the other objects and the neighbours, and measures
    them. Nothing from the AI is drawn without these checks. */
 'use strict';
 const Design = (() => {
   // To change a model or a price, change it here. Dollars per million tokens, December 2026.
-  const MODELS = {'claude-sonnet-5-6': {name: 'Sonnet 5.6', input: 2, output: 10, effort: 'medium'}, 'claude-haiku-5-5': {name: 'Haiku 5.5', input: 0.1, output: 0.5}, 'claude-opus-5-6': {name: 'Opus 5.6', input: 4, output: 20, effort: 'medium'}};
+  const MODELS = {
+    'mistral-large-latest': {maker: 'mistral', name: 'Mistral Large', note: 'free, recommended'},
+    'mistral-medium-latest': {maker: 'mistral', name: 'Mistral Medium', note: 'free'},
+    'claude-sonnet-5-6': {maker: 'claude', name: 'Claude Sonnet 5.6', note: 'about $0.05', input: 2, output: 10, effort: 'medium'},
+    'claude-haiku-5-5': {maker: 'claude', name: 'Claude Haiku 5.5', note: 'under 1 cent', input: 0.1, output: 0.5},
+    'claude-opus-5-6': {maker: 'claude', name: 'Claude Opus 5.6', note: 'about $0.10', input: 4, output: 20, effort: 'medium'},
+  };
+  const MAKERS = {
+    mistral: {name: 'Mistral', key: 'console.mistral.ai', about: 'Free, without a credit card, within Mistral\'s limits. Mistral may learn from what you send in free mode; you can switch that off in its privacy settings.'},
+    claude: {name: 'Claude', key: 'platform.claude.com', about: 'You pay Anthropic for each request. The app shows the cost.'},
+  };
   const COLOURS = {cream: '#e6d5b0', terracotta: '#c07a55', grey: '#a9adb0', white: '#eceae4', brown: '#8d6b52', blue: '#5b87a8', green: '#7f9a78'};
   const SHAPES = ['bar', 'l_shape', 'u_shape', 'courtyard', 'tower_on_podium', 'round', 'hall'];
   const WALL = 10;                        // metres usually asked between facing walls with windows (DM 1444/1968)
@@ -52,6 +62,16 @@ const Design = (() => {
       }
       return near;
     };
+    if (b.reach) {                        // one block of a larger plan: move a little, or stay out
+      let best = null;
+      for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+        const x = b.x + b.reach * i / 4, y = b.y + b.reach * j / 4, s = at(1, b.angle, x, y);
+        if (!fits(s[0], border, blocks)) continue;
+        const cost = Math.hypot(x - b.x, y - b.y) + 3 * lost(s[0]) + 3 * (WALL - closest(s[0], Infinity));
+        if (!best || cost < best.cost) best = {shape: s, k: 1, moved: 0, x, y, angle: b.angle, cost};
+      }
+      return best;
+    }
     if (!b.free) { const s = at(1, b.angle, b.x, b.y); if (fits(s[0], border, blocks)) return {shape: s, k: 1, moved: 0, x: b.x, y: b.y, angle: b.angle}; }
     for (const k of [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.62, 0.54, 0.46, 0.38, 0.3]) {
       if (Math.min(b.width, b.depth) * k < 5) break;
@@ -76,10 +96,11 @@ const Design = (() => {
     const utm = shape => [shape.map(r => r.map(p => [p[0] + z[0], p[1] + z[1]]))];
     const next = ((s.around && s.around.built.beside) || {units: []}).units.flatMap(u => u.parts.map(r => r.map(p => [p[0] + s.around.zero[0] - z[0], p[1] + s.around.zero[1] - z[1]])));
     let footprint = 0, floors = 0, high = 0, north = false;
-    (o.buildings || []).slice(0, 6).forEach((raw, i) => {
+    (o.buildings || []).slice(0, o.many ? 40 : 12).forEach((raw, i) => {
       const hall = raw.shape === 'hall', b = {shape: SHAPES.includes(raw.shape) ? raw.shape : 'bar', width: num(raw.width, 5, 300, 20), depth: num(raw.depth, 5, 300, 14), wing: num(raw.wing, 6, 40, 12), angle: (+raw.angle || 0) * Math.PI / 180,
-        x: centre[0] + (+raw.x || 0), y: centre[1] + (+raw.y || 0), free: raw.free};
+        x: centre[0] + (+raw.x || 0), y: centre[1] + (+raw.y || 0), free: raw.free, reach: raw.reach};
       const name = raw.use || 'Building ' + (i + 1), spot = settle(b, border, blocks, trees, next);
+      if (!spot && b.reach) return;
       if (!spot) { notes.push(name + ': left out, there is no room for it.'); return; }
       if (spot.k < 1 && !b.free) notes.push(name + ': made ' + Math.round(100 - 100 * spot.k) + '% smaller to fit the site.');
       north = spot.y - centre[1] > 3;
@@ -113,6 +134,28 @@ const Design = (() => {
   function middle(ring) { let A = 0, x = 0, y = 0; for (let i = 1; i < ring.length; i++) { const c = ring[i - 1][0] * ring[i][1] - ring[i][0] * ring[i - 1][1]; A += c; x += (ring[i - 1][0] + ring[i][0]) * c; y += (ring[i - 1][1] + ring[i][1]) * c; } return [x / 3 / A, y / 3 / A]; }
 
   // ---- Free: three designs from simple rules ----
+  // A large site gets several blocks on a grid, first where the fewest trees stand.
+  function quarter(s, ring, c, a, q, trees, n, tall, deg, like, reach) {
+    const z = s.utm[0], here = trees.map(t => ({...t, p: spin([t.x - z[0], t.y - z[1]], -a)})), side = ring.map(p => spin(p, -a));
+    const grid = (w, d, gx, gy, share, most) => {
+      const nx = Math.max(1, Math.floor((q[2] - q[0] - w - 8) / (w + gx)) + 1), ny = Math.max(1, Math.floor((q[3] - q[1] - d - 8) / (d + gy)) + 1), cells = [];
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+        const x = (q[0] + q[2]) / 2 + (i - (nx - 1) / 2) * (w + gx), y = (q[1] + q[3]) / 2 + (j - (ny - 1) / 2) * (d + gy);
+        if (!box(w, d, x, y).every(p => Site.inside(p, side))) continue;
+        cells.push({x, y, crowns: here.filter(t => Math.abs(t.p[0] - x) < w / 2 && Math.abs(t.p[1] - y) < d / 2).reduce((m, t) => m + t.d * t.d, 0)});
+      }
+      return cells.sort((e, f) => e.crowns - f.crowns).slice(0, Math.max(1, Math.min(most, Math.round(cells.length * share)))).map(e => { const p = spin([e.x, e.y], a); return {x: p[0] - c[0], y: p[1] - c[1], angle: deg, reach: 8}; });
+    };
+    const one = grid(56, 44, 20, 20, 0.6, 30), two = grid(50, 13, 24, 27, 0.25, 20), three = grid(40, 30, 45, 45, 0.3, 8), old = trees.length ? 'The blocks stand where the crowns of the ' + n0(trees.length) + ' public trees are smallest.' : 'There are no public trees on the site.';
+    if (one.length < 2) return null;
+    const size = 'The site is ' + Site.number(s.area / 10000, 1) + ' hectares, so it can hold several buildings with streets between them.';
+    return [
+      {name: 'New quarter', idea: 'Blocks around courtyards with streets between them, as in much of Milan.', many: true, reasons: [size, like, old, reach], green: true, new_trees: Math.min(400, Math.round(s.area / 400)), buildings: one.map((e, i) => ({...e, use: 'Block ' + (i + 1), shape: 'courtyard', width: 56, depth: 44, wing: 12, floors: n, storey: 3.2, roof: 'flat', colour: ['cream', 'terracotta', 'grey', 'white'][i % 4]}))},
+      {name: 'Green first', idea: 'A few slim buildings in a large park.', many: true, reasons: ['Most of the land stays green.', like, old], green: true, new_trees: Math.min(400, Math.round(s.area / 300)), buildings: two.map((e, i) => ({...e, use: 'House ' + (i + 1), shape: 'bar', width: 50, depth: 13, floors: n, storey: 3.2, roof: 'pitched', colour: i % 2 ? 'cream' : 'white'}))},
+      {name: 'Towers in the park', idea: 'A few towers on low bases, with open land between them.', many: true, reasons: [reach, 'The towers have ' + tall + ' floors, higher than their neighbours, so they change the skyline and cast longer shadows.', old], green: true, new_trees: Math.min(400, Math.round(s.area / 350)), buildings: three.map((e, i) => ({...e, use: 'Tower ' + (i + 1), shape: 'tower_on_podium', width: 40, depth: 30, floors: 2, storey: 3.6, tower_width: 18, tower_depth: 18, tower_floors: tall, roof: 'flat', colour: i % 2 ? 'blue' : 'grey'}))},
+    ];
+  }
+
   function rules(s) {
     const z = s.utm[0], ring = s.utm.map(p => [p[0] - z[0], p[1] - z[1]]), c = middle(ring), b = s.around.built;
     let long = 0, a = 0;
@@ -121,7 +164,8 @@ const Design = (() => {
     const height = b.beside ? b.beside.height : b.height || 13, n = Math.max(2, Math.min(9, Math.round(height / 3.2))), tall = Math.min(20, Math.max(n + 3, Math.round(n * 1.8))), base = {x: 0, y: 0, angle: deg, storey: 3.2, free: true, roof: 'flat', colour: 'cream'};
     const like = b.beside ? 'The buildings next door are typically ' + n0(b.beside.height) + ' m high, so ' + n + ' floors match them.' : 'There is nothing next door, so the height follows the area: ' + n + ' floors.';
     const trees = s.trees || [], where = trees.length ? 'The position was chosen to lose few of the ' + trees.length + ' public trees on the site and to keep away from the walls next door.' : 'There are no public trees on the site. The position was chosen to keep away from the walls next door.';
-    const bus = s.around.transport && s.around.transport.metro, reach = bus ? bus.name + ' metro is ' + n0(Math.round(bus.far / 10) * 10) + ' m away, so more homes or offices make sense here.' : 'There is no metro within 1.5 km, so keep the number of people moderate.';
+    const bus = s.around.transport && s.around.transport.metro, far = bus && n0(Math.round(bus.far / 10) * 10) + ' m away', reach = !bus ? 'There is no metro within 1.5 km, so keep the number of people moderate.' : bus.far <= 800 ? bus.name + ' metro is ' + far + ', so more homes or offices make sense here.' : bus.name + ' metro is ' + far + ', a long walk, so keep the number of people moderate.';
+    if (s.area > 12000 && L * W < 6 * s.area) { const big = quarter(s, ring, c, a, q, trees, n, tall, deg, like, reach); if (big) return big; }
     const block = thin > 40 ? ['courtyard', 'A block around a courtyard, as in much of Milan.'] : thin > 26 ? ['l_shape', 'An L-shaped building that forms two street fronts and a quiet garden.'] : ['bar', 'A simple building along the longest side of the site.'];
     return [
       {name: 'Fits in', idea: block[1], reasons: [like, where], green: true, new_trees: Math.round(s.area / 250), buildings: [{...base, use: 'Homes', shape: block[0], width: Math.min(90, 0.82 * L), depth: block[0] === 'bar' ? Math.min(14, 0.7 * W) : Math.min(70, 0.82 * W), wing: 12, floors: n, roof: block[0] === 'courtyard' ? 'flat' : 'pitched'}]},
@@ -131,7 +175,7 @@ const Design = (() => {
     ];
   }
 
-  // ---- Claude ----
+  // ---- The AI ----
   const FIELD = {use: 'string', x: 'number', y: 'number', angle: 'number', width: 'number', depth: 'number', wing: 'number', floors: 'integer', storey: 'number', tower_width: 'number', tower_depth: 'number', tower_floors: 'integer'};
   const object = properties => ({type: 'object', properties, required: Object.keys(properties), additionalProperties: false});
   const list = items => ({type: 'array', items});
@@ -150,6 +194,8 @@ Shapes:
 - round: a circle, its diameter is width (depth the same).
 - hall: a warehouse, market or sports hall; "storey" is its total height and floors is 1.
 Give 0 for fields that a shape does not use. "storey" is the height of one floor, usually 3 to 4 m.
+
+For a site above 1 hectare, propose several buildings (up to 12) with streets or gardens at least 15 m wide between them.
 
 Check before you answer:
 - Every corner of every building lies inside the site border, and buildings do not overlap.
@@ -176,39 +222,58 @@ Check before you answer:
   }
 
   async function ask(s, wish, key, model) {
-    const m = MODELS[model], output_config = {format: {type: 'json_schema', schema: SCHEMA}};
-    if (m.effort) output_config.effort = m.effort;
-    let r, d;
-    try {
-      r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', signal: AbortSignal.timeout(240000), headers: {'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'},
-        body: JSON.stringify({model, max_tokens: 16000, system: RULES, output_config, messages: [{role: 'user', content: brief(s, wish)}]})});
-      d = await r.json();
-    } catch (e) { throw new Error(e.name === 'TimeoutError' ? 'Claude took too long. Try again.' : 'Claude could not be reached. Check the connection, or a blocker in the browser.'); }
-    if (!r.ok) {
-      const text = (d.error && d.error.message) || '';
-      throw new Error(r.status === 401 ? 'The API key is not accepted. Copy it again from platform.claude.com.' : /credit|billing/i.test(text) ? 'The API account has no credit left.' : r.status === 429 ? 'Too many requests, or the spending limit is reached. Wait a minute and try again.' : r.status >= 500 ? 'Claude is busy. Try again in a minute.' : 'Claude refused the request (' + r.status + '): ' + text.slice(0, 200));
+    const m = MODELS[model], claude = m.maker === 'claude', who = MAKERS[m.maker].name, text = brief(s, wish);
+    let url, headers, body;
+    if (claude) {
+      url = 'https://api.anthropic.com/v1/messages';
+      headers = {'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'};
+      body = {model, max_tokens: 16000, system: RULES, output_config: {format: {type: 'json_schema', schema: SCHEMA}, ...(m.effort && {effort: m.effort})}, messages: [{role: 'user', content: text}]};
+    } else {                              // Mistral accepts only these two headers from a web page
+      url = 'https://api.mistral.ai/v1/chat/completions';
+      headers = {'content-type': 'application/json', authorization: 'Bearer ' + key};
+      body = {model, max_tokens: 12000, messages: [{role: 'system', content: RULES}, {role: 'user', content: text}], response_format: {type: 'json_schema', json_schema: {name: 'designs', strict: true, schema: SCHEMA}}};
     }
-    const u = d.usage || {}, cost = ((u.input_tokens || 0) * m.input + (u.output_tokens || 0) * m.output) / 1e6;
+    let r, d;
+    try { r = await fetch(url, {method: 'POST', signal: AbortSignal.timeout(240000), headers, body: JSON.stringify(body)}); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? who + ' took too long. Try again.' : who + ' could not be reached. Check the connection, or a blocker in the browser.'); }
+    try { d = await r.json(); } catch (e) { d = {}; }
+    if (!r.ok) {
+      const why = String((d.error && d.error.message) || d.message || d.detail || '');
+      throw new Error(r.status === 401 ? 'The API key is not accepted. Copy it again from ' + MAKERS[m.maker].key + '.' : /credit|billing/i.test(why) ? 'The API account has no credit left.' : r.status === 429 ? 'Too many requests, or the limit is reached. Wait a minute and try again' + (claude ? '.' : ', or choose the other free model.') : r.status >= 500 ? who + ' is busy. Try again in a minute.' : who + ' refused the request (' + r.status + '): ' + why.slice(0, 200));
+    }
+    const u = d.usage || {}, cost = claude ? ((u.input_tokens || 0) * m.input + (u.output_tokens || 0) * m.output) / 1e6 : 0, choice = (d.choices || [])[0] || {};
     if (d.stop_reason === 'refusal') throw new Error('Claude did not want to answer this wish. Change the text and try again.');
+    const parts = claude ? d.content : [].concat((choice.message && choice.message.content) || []).map(c => typeof c === 'string' ? {type: 'text', text: c} : c);
     let out = null;
-    if (d.stop_reason !== 'max_tokens') try { out = JSON.parse(d.content.filter(c => c.type === 'text').map(c => c.text).join('')); } catch (e) { console.warn(e); }
-    if (!out || !Array.isArray(out.options) || !out.options.length) throw new Error('The answer was not complete (cost about ' + dollars(cost) + '). Try again.');
-    return {options: out.options.slice(0, 3), by: 'Designed by Claude ' + m.name + '. This request cost about ' + dollars(cost) + '.'};
+    if (d.stop_reason !== 'max_tokens' && choice.finish_reason !== 'length') try { out = JSON.parse((parts || []).filter(c => c.type === 'text').map(c => c.text).join('')); } catch (e) { console.warn(e); }
+    if (!out || !Array.isArray(out.options) || !out.options.length) throw new Error('The answer was not complete' + (claude ? ' (cost about ' + dollars(cost) + ')' : '') + '. Try again.');
+    return {options: out.options.slice(0, 3), by: 'Designed by ' + m.name + '.' + (claude ? ' This request cost about ' + dollars(cost) + '.' : '')};
   }
   const dollars = v => v < 0.01 ? 'less than 1 cent' : '$' + v.toFixed(2);
 
   // ---- Panel ----
   const say = (text, problem) => { el('designhint').textContent = text; el('designhint').classList.toggle('problem', !!problem); };
+  const slot = maker => maker === 'claude' ? 'geoai-key' : 'geoai-key-' + maker;      // one key for each company
   const store = {
-    get: () => { try { return sessionStorage.getItem('geoai-key') || localStorage.getItem('geoai-key') || ''; } catch (e) { return ''; } },
-    set: (key, keep) => { try { sessionStorage.setItem('geoai-key', key); if (keep) localStorage.setItem('geoai-key', key); else localStorage.removeItem('geoai-key'); } catch (e) { console.warn('The key is not kept:', e.message); } },
-    clear: () => { try { sessionStorage.removeItem('geoai-key'); localStorage.removeItem('geoai-key'); } catch (e) { /* nothing was kept */ } },
+    get: k => { try { return sessionStorage.getItem(slot(k)) || localStorage.getItem(slot(k)) || ''; } catch (e) { return ''; } },
+    kept: k => { try { return !!localStorage.getItem(slot(k)); } catch (e) { return false; } },
+    set: (k, key, keep) => { try { sessionStorage.setItem(slot(k), key); if (keep) localStorage.setItem(slot(k), key); else localStorage.removeItem(slot(k)); } catch (e) { console.warn('The key is not kept:', e.message); } },
+    clear: k => { try { sessionStorage.removeItem(slot(k)); localStorage.removeItem(slot(k)); } catch (e) { /* nothing was kept */ } },
   };
+  const maker = () => MODELS[el('model').value].maker;
+  function choose() {                     // the model changed: show its company and key
+    const k = maker(), m = MAKERS[k];
+    el('keylabel').textContent = m.name + ' API key';
+    el('apikey').placeholder = 'From ' + m.key;
+    el('apikey').value = store.get(k); el('keepkey').checked = store.kept(k);
+    el('aiabout').textContent = m.about;
+    el('askai').textContent = 'Ask ' + m.name;
+  }
 
   async function run(source) {
     const s = site, mine = ++job;
     if (!s || Site.busy()) return;
-    const buttons = [el('suggest'), el('askclaude')];
+    const buttons = [el('suggest'), el('askai')];
     buttons.forEach(b => { b.disabled = true; });
     try {
       say('Measuring the surroundings…');
@@ -255,23 +320,22 @@ Check before you answer:
   function refresh(s) {                   // called when the site changes
     if (s === site) { if (answer) draw(); return; }
     job++; site = s; answer = s && s.designs ? s.designs : null; shown = -1; say('');
-    el('suggest').disabled = el('askclaude').disabled = false;
+    el('suggest').disabled = el('askai').disabled = false;
     draw();
   }
 
   function start() {
-    for (const [id, m] of Object.entries(MODELS)) { const o = document.createElement('option'); o.value = id; o.textContent = m.name + {'claude-sonnet-5-6': ', recommended (about $0.05)', 'claude-haiku-5-5': ', cheapest (under 1 cent)', 'claude-opus-5-6': ', strongest (about $0.10)'}[id]; el('model').append(o); }
-    const saved = store.get();
-    if (saved) { el('apikey').value = saved; try { el('keepkey').checked = !!localStorage.getItem('geoai-key'); } catch (e) { /* leave it off */ } }
+    for (const [id, m] of Object.entries(MODELS)) { const o = document.createElement('option'); o.value = id; o.textContent = m.name + ' (' + m.note + ')'; el('model').append(o); }
+    el('model').onchange = choose; choose();
     el('suggest').onclick = () => run(async s => ({options: rules(s), by: 'Made by simple rules, free and without AI.'}));
-    el('claude').onsubmit = e => {
+    el('aiform').onsubmit = e => {
       e.preventDefault();
-      const key = el('apikey').value.trim();
-      if (!/^sk-ant-/.test(key)) { say('Enter your Claude API key first. It starts with sk-ant-.', true); el('apikey').focus(); return; }
-      store.set(key, el('keepkey').checked);
-      run(s => { say('Claude is designing. This can take a minute or two…'); return ask(s, el('wish').value.trim(), key, el('model').value); });
+      const key = el('apikey').value.trim(), k = maker(), m = MAKERS[k];
+      if (key.length < 20 || /\s/.test(key) || (k === 'claude') !== key.startsWith('sk-ant-')) { say('Enter your ' + m.name + ' API key first. You get it at ' + m.key + '.', true); el('apikey').focus(); return; }
+      store.set(k, key, el('keepkey').checked);
+      run(s => { say(m.name + ' is designing. This can take a minute or two…'); return ask(s, el('wish').value.trim(), key, el('model').value); });
     };
-    el('forget').onclick = () => { store.clear(); el('apikey').value = ''; el('keepkey').checked = false; say('The key was removed from this browser.'); };
+    el('forget').onclick = () => { store.clear(maker()); el('apikey').value = ''; el('keepkey').checked = false; say('The key was removed from this browser.'); };
   }
 
   return {start, refresh, test: {plan, rules, brief, settle, SCHEMA}};

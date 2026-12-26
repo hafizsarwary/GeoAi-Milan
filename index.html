@@ -66,17 +66,18 @@
     <p>Three designs that suit what stands around your site.</p>
     <div class="row"><button id="suggest" type="button">Suggest 3 designs, free</button></div>
     <details>
-      <summary>Ask Claude AI, with your own key</summary>
-      <form id="claude" autocomplete="off">
+      <summary>Ask an AI, with your own free key</summary>
+      <form id="aiform" autocomplete="off">
         <label for="wish">What do you wish for? (optional, any language)</label>
         <textarea id="wish" rows="3" maxlength="1500" placeholder="A small school with a garden, open to the neighbourhood"></textarea>
         <label for="model">Model</label>
         <select id="model"></select>
-        <label for="apikey">Claude API key</label>
-        <input id="apikey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        <label for="apikey" id="keylabel">API key</label>
+        <input id="apikey" type="password" autocomplete="off" spellcheck="false">
         <label><input type="checkbox" id="keepkey"> Remember on this computer</label>
-        <div class="row"><button id="askclaude">Ask Claude</button><button id="forget" type="button">Forget key</button></div>
-        <p>You pay Anthropic for each request. Your wish, the site and its surroundings are sent to Anthropic, nothing else. The key stays in this browser. Do not use this on a shared computer.</p>
+        <div class="row"><button id="askai">Ask</button><button id="forget" type="button">Forget key</button></div>
+        <p id="aiabout"></p>
+        <p>Only your wish, the site and its surroundings are sent to the AI. The key stays in this browser. Do not use this on a shared computer.</p>
       </form>
     </details>
     <p id="designhint" role="status"></p>

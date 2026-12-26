@@ -8,7 +8,7 @@ addresses and coordinates, a tool to draw and measure a site, and a text box
 or form that puts a detailed building, park or warehouse on it, and a day of
 public transport. It also measures what surrounds a site.
 Buildings have a realistic look, without photos, and 248,253 public trees stand
-in their real places. It suggests designs for a site, free or with Claude AI.
+in their real places. It suggests designs for a site, free or with an AI.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -79,14 +79,21 @@ four sites in the city: heights and trips equal, built-up share within 0.3 point
 ## Design suggestions
 With a site drawn, get three designs with reasons and measured numbers. Show one,
 switch, or remove it. There are two sources:
-- **Suggest 3 designs, free:** simple rules (`design.js`), no AI and no key.
-- **Ask Claude:** Claude reads your wish and the measured surroundings: border,
+- **Suggest 3 designs, free:** simple rules (`design.js`), no AI and no key. Sites
+  above 1.2 hectares get several blocks on a grid.
+- **Ask an AI:** it reads your wish and the measured surroundings: border,
   neighbours, heights, trees, streets and public transport. You need your own API
-  key from [platform.claude.com](https://platform.claude.com/) and pay Anthropic
-  per request. The app shows the cost of each one. Models and prices are at the
-  top of `design.js`.
+  key. Models and prices are at the top of `design.js`.
+  - **Mistral** (default): free mode without a credit card, from
+    [console.mistral.ai](https://console.mistral.ai/). Mistral may train on free
+    requests; switch that off in its privacy settings.
+  - **Claude:** paid per request, from [platform.claude.com](https://platform.claude.com/).
+    The app shows the cost.
 
-**Your key** stays in your browser and is sent only to `api.anthropic.com`. By
+Gemini is not offered: Google's terms allow only its paid service in apps that
+people in the European Economic Area can use.
+
+**Your key** stays in your browser and is sent only to the company that made it. By
 default it is forgotten when the tab closes. "Remember on this computer" stores it
 for all pages of the same web address, so do not use that on a shared computer.
 Never put a key in this repository.
@@ -94,9 +101,9 @@ Never put a key in this repository.
 **The app checks every design**, whoever made it. Buildings stay inside the border
 and do not overlap; if needed they are moved, made smaller or left out, and the app
 says so. Height, floor area, kept trees and the distance to the next building are
-measured. In 180 random proposals, a separate geometry program found no mistake.
+measured. In 240 random proposals, a separate geometry program found no mistake.
 Under 10 m from a neighbour, the app warns (DM 1444/1968). Other planning rules are
-**not** checked. The reasons written by Claude can be wrong.
+**not** checked. The reasons written by an AI can be wrong.
 
 ## Create something
 With a site drawn, choose **Building**, **Park** or **Warehouse**. Give an exact
