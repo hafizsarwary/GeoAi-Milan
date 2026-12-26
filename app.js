@@ -128,6 +128,18 @@ function show(f) {
   if (p.c) add('p', 'Uncertain: the height field in the city file disagrees by more than 1 m. This height comes from the surveyed roof and base.', box, 'warn');
 }
 
+// The licences of the map and the city data ask for these credits. They stay
+// one small link, and open when clicked.
+class Sources {
+  onAdd() {
+    const box = this.box = document.createElement('details');
+    box.className = 'maplibregl-ctrl sources';
+    box.innerHTML = '<summary>© OpenStreetMap, sources</summary><p>Map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p><p>' + CREDIT + '</p><p>Timetable: <a href="https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs" target="_blank" rel="noopener">AMAT / ATM, Comune di Milano</a>, adapted</p>';
+    return box;
+  }
+  onRemove() { this.box.remove(); }
+}
+
 // Realistic buildings, or the yellow survey view, whose colours show heights.
 async function realistic(yes) {
   try { await City.show(yes); } catch (e) { console.error(e); say('The realistic view did not load. Showing the survey view.', true); return; }
@@ -163,10 +175,11 @@ async function start() {
   const plain = {version: 8, sources: {}, layers: [{id: 'bg', type: 'background', paint: {'background-color': '#dfe3e3'}}]};
   try {
     maplibregl.addProtocol('dbt', cityTile);
-    map = new maplibregl.Map({container: 'map', style: base || plain, ...PLACES.duomo, minZoom: 10.5, maxPitch: 70, hash: true, maxTileCacheSize: 30, attributionControl: {compact: false}});
+    map = new maplibregl.Map({container: 'map', style: base || plain, ...PLACES.duomo, minZoom: 10.5, maxPitch: 70, hash: true, maxTileCacheSize: 30, attributionControl: false});
   } catch (e) { say('This browser cannot show 3D maps. Turn on hardware acceleration or try another browser.', true); console.error(e); return; }
   window.map = map;
   map.addControl(new maplibregl.NavigationControl({visualizePitch: true}));
+  map.addControl(new Sources(), 'bottom-right');
   map.addControl(new maplibregl.ScaleControl({unit: 'metric'}), 'bottom-right');
   map.on('error', e => { console.warn(e.error); if (e.sourceId === 'dbt') say('Some buildings did not load. Check the connection and move the map to try again.', true); else if (base && e.sourceId) say('Part of the background map did not load. The buildings are not affected.', true); });
   map.once('style.load', () => {
