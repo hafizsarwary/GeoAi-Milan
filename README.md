@@ -28,6 +28,12 @@ colours show heights. Phones start with the survey view, which is lighter.
   Duomo at seven hours, 98.8 to 99.9% of the ground is the same; the rest is almost
   all at the edges. The ground is taken as flat. Shadows fall on the ground and on
   created parks, not on walls and roofs, and their darkness is chosen by the app.
+- **The Duomo** has its own model in `duomo.js`. From the city survey: its place,
+  outline, buttresses and the heights of roofs, dome and piers. The outline overlaps
+  the survey by 97%, and 90% of the roof area is within 1 m of its height. The
+  Madonnina stands at the published 108.5 m. Judged by eye from photos: windows, doors,
+  spires, flying arches, statues and all ornament. Clicking it still shows the
+  survey. If a site hides or cuts a part of it, the plain survey blocks return.
 - From far away, small low parts are left out.
 
 ## Trees

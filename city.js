@@ -56,16 +56,17 @@ const City = (() => {
   // ---- Shaders ----
   const VERTEX = `#version 300 es
     layout(location=0) in vec2 a_pos; layout(location=1) in vec4 a_cm; layout(location=2) in float a_id; layout(location=3) in vec2 a_look; layout(location=4) in vec2 a_dir;
-    uniform mat4 u_matrix; uniform float u_unit; uniform vec2 u_shift; uniform float u_selected;
+    uniform mat4 u_matrix; uniform float u_unit; uniform vec2 u_shift; uniform float u_selected; uniform float u_model;
     out vec2 v_pos; out vec3 v_wall; flat out float v_top; flat out vec2 v_look; flat out vec2 v_dir; flat out float v_id; flat out float v_hot; uniform vec3 u_tile; out vec2 v_place;
     void main() {
       v_place = u_tile.xy + a_pos * u_tile.z;
       vec4 c = a_cm * 0.01;
-      v_pos = a_pos; v_wall = vec3(c.y, c.x, c.z); v_top = c.w; v_look = a_look; v_dir = a_dir / 127.0; v_id = a_id; v_hot = abs(a_id - u_selected) < 0.5 ? 1.0 : 0.0;
+      v_pos = a_pos; v_wall = vec3(c.y, c.x, c.z); v_top = c.w; v_look = a_look.x > 254.5 ? vec2(192.0, a_look.y) : a_look; v_dir = a_dir / 127.0; v_id = a_id; v_hot = abs(a_id - u_selected) < 0.5 ? 1.0 : 0.0;
       // u_shift is zero for the building itself, and flattens it along the sunlight for its shadow.
       float flatten = step(1e-6, abs(u_shift.x));
       gl_Position = u_matrix * vec4(a_pos + u_shift * c.x / u_unit, c.x * (1.0 - flatten), 1.0);
       gl_Position.z -= mod(a_id, 16.0) * 1.2e-7 * gl_Position.w;     // where two walls coincide, one always wins
+      if (u_model > 0.5 && a_look.x > 254.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);      // the Duomo has its own model
     }`;
   const CLIP = 'uniform vec4 u_clip; in vec2 v_pos; void inTile() { if (v_pos.x < u_clip.x || v_pos.y < u_clip.y || v_pos.x >= u_clip.z || v_pos.y >= u_clip.w) discard; }';
   const FRAGMENT = `#version 300 es
@@ -297,7 +298,7 @@ const City = (() => {
   }
   function paint(program, m, list, shift) {
     gl.useProgram(program.p);
-    gl.uniform2fv(program.at.u_shift, shift); Light.uniforms(gl, program.at);
+    gl.uniform2fv(program.at.u_shift, shift); Light.uniforms(gl, program.at); gl.uniform1f(program.at.u_model, program !== picker && Duomo.shown() ? 1 : 0);
     if (program.at.u_selected) gl.uniform1f(program.at.u_selected, selected);
     for (const [t, clip] of list) {
       if (!t.count) continue;
@@ -316,7 +317,7 @@ const City = (() => {
     id: 'city', type: 'custom', renderingMode: '3d',
     onAdd(_, context) {
       gl = context;
-      walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND); picker = compile(VERTEX, PICK); planted = [...Trees.start(map, gl, compile), ...Light.programs(compile)];
+      walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND); picker = compile(VERTEX, PICK); planted = [...Trees.start(map, gl, compile), ...Duomo.start(map, gl, compile), ...Light.programs(compile)];
       plane = {vao: gl.createVertexArray(), buffer: gl.createBuffer()};
       gl.bindVertexArray(plane.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plane.buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -340,6 +341,7 @@ const City = (() => {
       gl.viewport(0, 0, w, h); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
       paint(shade, args.defaultProjectionData.mainMatrix, [...now, ...sunward], Light.state().shadow);
+      if (Duomo.shown()) Duomo.shade(args.defaultProjectionData.mainMatrix, Light.state().shadow);
       Trees.shade(Light.state().shadow); Scene.shade(args.defaultProjectionData.mainMatrix, Light.state().shadow);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     },
@@ -349,6 +351,7 @@ const City = (() => {
       const m = args.defaultProjectionData.mainMatrix;
       gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(FRONT());
       paint(walls, m, now, [0, 0]);
+      if (Duomo.shown()) Duomo.draw(m, selected);
       gl.disable(gl.CULL_FACE); gl.frontFace(gl.CCW);
       Trees.draw();
       const cast = shadows() && frame;
@@ -393,6 +396,7 @@ const City = (() => {
     const bytes = Uint8Array.from(atob(window.CITY_LOOKS), c => c.charCodeAt(0));
     looks = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     window.CITY_LOOKS = null;
+    Duomo.IDS.forEach(i => { looks[i] = 255; });
     hire();
   }
 
@@ -408,7 +412,7 @@ const City = (() => {
 
   function hide(ids, features) {
     const changed = [...ids].filter(i => !hidden.has(i)).concat([...hidden].filter(i => !ids.has(i)));
-    hidden = new Set(ids); rest = features;
+    hidden = new Set(ids); rest = features; Duomo.hide(hidden);
     if (changed.length) for (const t of tiles.values()) if (!t.ready || changed.some(i => t.all.has(i))) t.want = (t.want || 0) + 1;
     cuts();
   }

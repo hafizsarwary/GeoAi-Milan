@@ -120,6 +120,7 @@ function show(f) {
   }
   const p = f.properties, m = n => Number(n).toFixed(1) + ' m';
   add('strong', m(p.h) + ' high');
+  if (Duomo.IDS.includes(f.id)) add('p', 'This is one of ' + Duomo.IDS.length + ' surveyed parts of the Duomo. The Madonnina stands at 108.5 m.');
   const dl = add('dl', '');
   const rows = [['Type', TYPES[p.t] || 'Code ' + p.t]];
   if (p.b > 0) rows.push(['From, to', m(p.b) + ' to ' + m(p.top) + ' above ground']);
