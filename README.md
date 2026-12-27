@@ -144,6 +144,9 @@ page is reloaded.
 from the timetable. It is not live. Click a vehicle for its next stop, or a stop
 for its next departures.
 - **Positions** between stops are estimated, with a smooth start and stop.
+- **Vehicles** are drawn by the app: jointed trams and metro trains that bend with
+  the track, and buses. Colours follow the line or the kind of vehicle, not ATM's
+  real paint, and every metro has six cars. From far away they are drawn larger.
 - **Waiting time** is estimated too: the timetable gives only one time for each
   stop. Vehicles leave at that time and arrive before it: metro 25 s, tram 20 s,
   bus 15 s earlier. The wait is shorter when stops are close or time is short.

@@ -4,15 +4,16 @@
    They are not live. Data: AMAT / ATM timetable, Comune di Milano. */
 'use strict';
 const Transport = (() => {
-  const KINDS = {Metro: {name: 'Metro', colour: '#c0392b', car: 17, cars: 6, wide: 2.8, high: 3.4}, Tram: {name: 'Tram', colour: '#e8590c', car: 7, cars: 4, wide: 2.4, high: 3.4},
-    Bus: {name: 'Bus', colour: '#0b7285', car: 12, cars: 1, wide: 2.5, high: 3.1}, Night: {name: 'Night bus', colour: '#6741d9', car: 12, cars: 1, wide: 2.5, high: 3.1}};
+  // Sizes in metres: length of one car, number of cars, width, height.
+  const KINDS = {Metro: {name: 'Metro', colour: '#c0392b', car: 17.5, cars: 6, wide: 2.85, high: 3.6}, Tram: {name: 'Tram', colour: '#e8590c', car: 7, cars: 4, wide: 2.4, high: 3.5},
+    Bus: {name: 'Bus', colour: '#0b7285', car: 12, cars: 1, wide: 2.55, high: 3.2}, Night: {name: 'Night bus', colour: '#6741d9', car: 12, cars: 1, wide: 2.55, high: 3.2}};
   const LINES = {M1: '#d6262b', M2: '#4a9c3e', M3: '#d9a400', M4: '#1c4fa1', M5: '#8c6bb1'};
   // Seconds at a stop: an estimate, because the timetable does not say. Never
   // more than a third of the time since the stop before, and shorter when the
   // vehicle would have to drive faster than PACE (metres a second, on average).
   const WAIT = {Metro: 25, Tram: 20, Bus: 15, Night: 15}, PACE = {Metro: 14, Tram: 8.5, Bus: 9, Night: 10}, RAMP = 12;
   const DAY = 86400, el = id => document.getElementById(id);
-  let map, gl, program, vao, cars, at, d = null, on = false, loading = false;
+  let map, gl, program, vao, cars, at, flat, d = null, on = false, loading = false;
   let clock = 0, playing = false, speed = 10, last = 0, shown = new Set(Object.keys(KINDS)), picked = null, follow = false, live = [];
 
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -124,38 +125,69 @@ const Transport = (() => {
     return out;
   }
 
-  // ---- Drawing: every car is one box, drawn many times ----
+  // ---- Drawing: every car is one rounded body, drawn many times ----
   const VERTEX = `#version 300 es
-    uniform mat4 u_matrix; in vec3 a_box; in vec3 a_normal; in vec4 a_place; in vec4 a_size; in vec4 a_colour;
-    out vec3 v_colour; out vec3 v_box; out float v_shade; flat out vec4 v_kind;
+    uniform mat4 u_matrix; uniform float u_flat; in vec3 a_box; in vec3 a_normal; in vec4 a_place; in vec4 a_size; in vec4 a_colour; in vec4 a_look;
+    out vec3 v_box; out vec3 v_normal; out float v_light; flat out vec4 v_colour; flat out vec4 v_look; flat out vec3 v_size;
     void main() {
       float c = cos(a_place.w), s = sin(a_place.w);
-      vec2 p = vec2(a_box.x * a_size.x, a_box.y * a_size.y);
-      gl_Position = u_matrix * vec4(a_place.x + p.x * c - p.y * s, a_place.y + p.x * s + p.y * c, a_place.z + a_box.z * a_size.z, 1.0);
+      vec3 p = a_box * a_size.xyz;
+      // A slanted front on the first car, and a slanted back on the last.
+      if (a_box.x > 0.49) p.x -= a_look.y * a_box.z * a_size.z * 0.30;
+      if (a_box.x < -0.49) p.x += a_look.z * a_box.z * a_size.z * 0.22;
+      vec2 at = a_place.xy + vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+      at += u_flat * vec2(0.5, -0.66) * p.z;                  // the shadow, flat on the street
+      gl_Position = u_matrix * vec4(at, mix(a_place.z + p.z, 0.05, u_flat), 1.0);
       vec3 n = vec3(a_normal.x * c - a_normal.y * s, a_normal.x * s + a_normal.y * c, a_normal.z);
-      v_shade = 0.68 + 0.36 * max(0.0, dot(n, vec3(-0.45, 0.6, 0.66)));
-      v_colour = a_colour.rgb; v_box = a_box; v_kind = vec4(a_normal.z, a_colour.a, a_size.x, a_size.w);
+      v_light = 0.70 + 0.36 * max(0.0, dot(n, vec3(-0.45, 0.6, 0.66)));
+      v_box = a_box; v_normal = a_normal; v_colour = a_colour; v_look = a_look; v_size = vec3(a_size.xy, a_size.w);
     }`;
   const FRAGMENT = `#version 300 es
-    precision highp float; in vec3 v_colour; in vec3 v_box; in float v_shade; flat in vec4 v_kind; out vec4 colour;
+    precision highp float; uniform float u_flat; in vec3 v_box; in vec3 v_normal; in float v_light; flat in vec4 v_colour; flat in vec4 v_look; flat in vec3 v_size; out vec4 colour;
+    float span(float x, float a, float b) { float w = max(fwidth(x), 1e-4) * 0.8; return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
     void main() {
-      vec3 c = v_colour;
-      if (v_kind.x < 0.5) {
-        float glass = smoothstep(0.42, 0.46, v_box.z) * (1.0 - smoothstep(0.80, 0.84, v_box.z));
-        c = mix(c, vec3(0.13, 0.17, 0.21), glass * 0.9);
-      } else c = mix(c, vec3(1.0), 0.25);
-      if (v_kind.w > 0.5) c = mix(c, vec3(1.0), 0.45);
-      colour = vec4(c * v_shade, 1.0) * v_kind.y;
+      if (u_flat > 0.5) { colour = vec4(0.05, 0.07, 0.13, 1.0) * 0.34; return; }
+      vec3 paint = v_colour.rgb, glass = vec3(0.10, 0.13, 0.17), c = paint; float z = v_box.z, kind = v_look.x, light = v_light;
+      if (kind > 2.5) { c = vec3(0.17, 0.18, 0.20) * (0.8 + 0.4 * step(0.5, fract(v_box.x * 5.0))); }      // the joint between two cars
+      else if (v_normal.z > 0.9) {                            // roof, with its machines
+        c = mix(paint, vec3(0.98), 0.86);
+        float unit = max(span(v_box.x, -0.36, -0.12), span(v_box.x, 0.12, 0.36)) * span(v_box.y, -0.20, 0.20);
+        c = mix(c, vec3(0.55, 0.58, 0.61), unit * 0.9);
+      } else if (abs(v_normal.x) > 0.6) {                     // front, back, or the end of a middle car
+        bool face = v_normal.x > 0.0 ? v_look.y > 0.5 : v_look.z > 0.5;
+        if (!face) c = vec3(0.2);
+        else {
+          c = mix(c, glass, span(z, 0.42, 0.86) * span(v_box.y, -0.40, 0.40));
+          float lamp = 1.0 - smoothstep(0.045, 0.065, length(vec2((abs(v_box.y) - 0.33) * 0.8, z - 0.27)));
+          c = mix(c, v_normal.x > 0.0 ? vec3(1.0, 0.97, 0.82) : vec3(0.85, 0.10, 0.08), lamp); light = mix(light, 1.0, lamp);
+        }
+      } else {                                                // sides: skirt, stripe, windows, doors
+        float cars = v_look.w, m = v_box.x * cars, near = 1.0 - smoothstep(0.15, 0.6, fwidth(m));
+        c = mix(c, vec3(0.97), span(z, 0.34, 0.40));
+        float post = near * (1.0 - smoothstep(0.05, 0.08, abs(fract(m / 1.5) - 0.5) * 1.5)), windows = span(z, 0.45, 0.82) * span(v_box.x, -0.46, 0.46);
+        c = mix(c, mix(glass, paint, post), windows);
+        float doors = kind < 0.5 ? 4.4 : kind < 1.5 ? 3.5 : 5.2, q = abs(fract(m / doors) - 0.5) * doors, door = near * (1.0 - smoothstep(0.62, 0.68, q)) * span(z, 0.13, 0.86) * span(v_box.x, -0.45, 0.45);
+        vec3 leaf = mix(mix(paint, vec3(1.0), 0.72), glass, span(z, 0.40, 0.80) * smoothstep(0.08, 0.12, q));
+        c = mix(c, leaf, door);
+        c = mix(c, vec3(0.16), 1.0 - smoothstep(0.13, 0.16, z));
+        if (kind > 1.5) { float wheel = length(vec2(abs(m) - cars * 0.29, (z - 0.13) * 3.2)); c = mix(c, wheel < 0.22 ? vec3(0.62) : vec3(0.08), near * (1.0 - smoothstep(0.46, 0.52, wheel))); }
+      }
+      if (v_size.z > 0.5) c = mix(c, vec3(1.0), 0.32);        // the chosen one
+      colour = vec4(c * light, 1.0);
     }`;
 
-  function box() {
-    const out = [], face = (n, a, b, c, e) => [a, b, c, a, c, e].forEach(p => out.push(...p, ...n));
-    const [x0, x1, y0, y1] = [-0.485, 0.485, -0.5, 0.5];
-    face([0, 0, 1], [x0, y0, 1], [x1, y0, 1], [x1, y1, 1], [x0, y1, 1]);
-    face([1, 0, 0], [x1, y0, 0], [x1, y1, 0], [x1, y1, 1], [x1, y0, 1]); face([-1, 0, 0], [x0, y0, 0], [x0, y1, 0], [x0, y1, 1], [x0, y0, 1]);
-    face([0, 1, 0], [x0, y1, 0], [x1, y1, 0], [x1, y1, 1], [x0, y1, 1]); face([0, -1, 0], [x0, y0, 0], [x1, y0, 0], [x1, y0, 1], [x0, y0, 1]);
+  function box() {                        // a car from -0.5 to 0.5, with rounded edges
+    const side = [[-0.45, 0.07], [-0.5, 0.16], [-0.5, 0.80], [-0.43, 0.95], [-0.27, 1], [0.27, 1], [0.43, 0.95], [0.5, 0.80], [0.5, 0.16], [0.45, 0.07]], out = [];
+    const ring = (x, k) => side.map(([y, z]) => [x, y * k, 0.07 + (z - 0.07) * (k < 1 ? 0.97 : 1)]), rings = [ring(-0.5, 0.86), ring(-0.475, 1), ring(0.475, 1), ring(0.5, 0.86)];
+    const face = (n, ...p) => p.forEach(q => out.push(...q, ...n));
+    for (let i = 0; i < 3; i++) for (let j = 0; j < side.length; j++) {
+      const k = (j + 1) % side.length, dy = side[k][0] - side[j][0], dz = side[k][1] - side[j][1], l = Math.hypot(dy, dz), tilt = i === 1 ? 0 : i ? 0.5 : -0.5, w = Math.hypot(1, tilt), n = [tilt / w, -dz / l / w, dy / l / w];
+      face(n, rings[i][j], rings[i + 1][j], rings[i + 1][k], rings[i][j], rings[i + 1][k], rings[i][k]);
+    }
+    for (const [r, x] of [[rings[0], -1], [rings[3], 1]]) for (let j = 1; j < side.length - 1; j++) face([x, 0, 0], r[0], r[j], r[j + 1]);
     return new Float32Array(out);
   }
+  let corners = 0;
 
   const layer = {
     id: 'vehicles', type: 'custom', renderingMode: '3d',
@@ -165,37 +197,48 @@ const Transport = (() => {
       program = gl.createProgram();
       gl.attachShader(program, make(gl.VERTEX_SHADER, VERTEX)); gl.attachShader(program, make(gl.FRAGMENT_SHADER, FRAGMENT)); gl.linkProgram(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-      at = gl.getUniformLocation(program, 'u_matrix');
+      at = gl.getUniformLocation(program, 'u_matrix'); flat = gl.getUniformLocation(program, 'u_flat');
       vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, box(), gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); const body = box(); corners = body.length / 6; gl.bufferData(gl.ARRAY_BUFFER, body, gl.STATIC_DRAW);
       const link = (name, n, stride, offset, each) => { const l = gl.getAttribLocation(program, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, stride, offset); gl.vertexAttribDivisor(l, each); };
       link('a_box', 3, 24, 0, 0); link('a_normal', 3, 24, 12, 0);
       cars = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cars);
-      link('a_place', 4, 48, 0, 1); link('a_size', 4, 48, 16, 1); link('a_colour', 4, 48, 32, 1);
+      link('a_place', 4, 64, 0, 1); link('a_size', 4, 64, 16, 1); link('a_colour', 4, 64, 32, 1); link('a_look', 4, 64, 48, 1);
       gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
     },
     render(_, args) {
       if (!on || !d) return;
       const c = map.getCenter(), mid = maplibregl.MercatorCoordinate.fromLngLat(c, 0), cx = (mid.x - d.origin.x) / d.unit, cy = (mid.y - d.origin.y) / d.unit;
       // Far away, vehicles are drawn larger than life, or nobody would see them.
-      const pixel = 40075016.7 * Math.cos(c.lat * Math.PI / 180) / (512 * 2 ** map.getZoom()), big = Math.max(1, pixel * 0.9);
+      const pixel = 40075016.7 * Math.cos(c.lat * Math.PI / 180) / (512 * 2 ** map.getZoom()), zoom = map.getZoom();
+      // A vehicle is at least as wide as its line on the screen, so it stands out; its length grows less.
+      const onLine = (w0, w1) => pixel * (w0 + (w1 - w0) * Math.max(0, Math.min(1, (1.4 ** (zoom - 11) - 1) / (1.4 ** 7 - 1)))), least = {Metro: onLine(4.6, 13), Tram: onLine(3.4, 10.5), Bus: onLine(2.8, 7), Night: onLine(2.8, 7)};
       const street = [], under = [];
       live = running(clock);
       for (const v of live) {
         const k = KINDS[v.route[1]], p = d.paths[v.trip.path], metro = v.route[1] === 'Metro', list = metro ? under : street, col = rgb(colourOf(v.route));
-        const many = big > 3 ? 1 : k.cars, long = big > 3 ? k.car * Math.min(k.cars, 2.5) : k.car, hot = picked && picked.trip === v.trip ? 1 : 0;
+        // From far away a long train becomes three cars, so its shape stays readable.
+        const size = Math.max(1, least[v.route[1]] / k.wide), far = size > 3, many = far ? Math.min(k.cars, 3) : k.cars, wide = k.wide * size, high = k.high * size, long = Math.max(k.car * (1 + (size - 1) * 0.45) * (far ? Math.min(k.cars, 2.6) / many : 1), wide * 1.9), hot = picked && picked.trip === v.trip ? 1 : 0, type = metro ? 0 : v.route[1] === 'Tram' ? 1 : 2;
         for (let i = 0; i < many; i++) {
-          const q = point(p, v.go - (i + 0.5) * long * big);
-          list.push(q[0] - cx, q[1] - cy, metro ? 0.1 : 0.25, q[2], long * big, k.wide * Math.max(1, big * 1.25), metro ? 0.5 : k.high * big, hot, ...col, metro ? 0.8 : 1);
-          if (!i) { v.x = q[0]; v.y = q[1]; }
+          // Each car stands on two points of the track, so the train bends in curves.
+          const a = point(p, v.go - (i + 0.18) * long), b = point(p, v.go - (i + 0.82) * long), x = (a[0] + b[0]) / 2 - cx, y = (a[1] + b[1]) / 2 - cy, turn = Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.1 ? Math.atan2(a[1] - b[1], a[0] - b[0]) : a[2];
+          list.push(x, y, 0.1, turn, long * (many > 1 ? 0.95 : 1), wide, high, hot, ...col, 1, type, i ? 0 : 1, i === many - 1 ? 1 : 0, k.car);
+          if (i) { const j = point(p, v.go - i * long); list.push(j[0] - cx, j[1] - cy, 0.1, j[2], long * 0.12, wide * 0.8, high * 0.92, 0, ...col, 1, 3, 0, 0, 1); }
+          if (!i) { v.x = x + cx; v.y = y + cy; }
         }
       }
       const m = args.defaultProjectionData.mainMatrix, s = d.unit, t = new Float32Array(16);
       for (let i = 0; i < 4; i++) { t[i] = m[i] * s; t[4 + i] = m[4 + i] * s; t[8 + i] = m[8 + i] * s; t[12 + i] = m[i] * mid.x + m[4 + i] * mid.y + m[12 + i]; }
       gl.useProgram(program); gl.uniformMatrix4fv(at, false, t); gl.bindVertexArray(vao); gl.disable(gl.CULL_FACE);
-      const paint = list => { if (!list.length) return; gl.bindBuffer(gl.ARRAY_BUFFER, cars); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLES, 0, 30, list.length / 12); };
-      gl.disable(gl.BLEND); paint(street);
-      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); paint(under);      // the metro shows through the city
+      const fill = list => { gl.bindBuffer(gl.ARRAY_BUFFER, cars); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.DYNAMIC_DRAW); };
+      const paint = (list, shadow) => { gl.uniform1f(flat, shadow); gl.drawArraysInstanced(gl.TRIANGLES, 0, corners, list.length / 16); };
+      if (street.length) {
+        fill(street);
+        gl.disable(gl.BLEND); paint(street, 0);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); paint(street, 1); gl.depthMask(true);
+      }
+      // The metro shows through the city: it gets the front slice of the depth range.
+      if (under.length) { fill(under); gl.disable(gl.BLEND); gl.depthRange(0, 0.02); paint(under, 0); gl.depthRange(0, 1); }
       gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
     },
   };
@@ -210,19 +253,25 @@ const Transport = (() => {
     map.addSource('lines', {type: 'geojson', data: {type: 'FeatureCollection', features: lines}, attribution: credit});
     map.addSource('stops', {type: 'geojson', data: {type: 'FeatureCollection', features: d.stops.map((s, i) => ({type: 'Feature', id: i, properties: {name: s.name, metro: rail.has(i)}, geometry: {type: 'Point', coordinates: s.ll}}))}});
     const line = (id, filter, paint, before, extra) => map.addLayer({id, type: 'line', source: 'lines', filter, layout: {'line-join': 'round', 'line-cap': 'round'}, paint: {'line-color': ['get', 'colour'], ...paint}, ...extra}, before);
-    line('t-bus', ['in', ['get', 'kind'], ['literal', ['Bus', 'Night']]], {'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 17, 2.5], 'line-opacity': 0.45}, 'dbt', {minzoom: 12.5});
-    line('t-tram', ['==', ['get', 'kind'], 'Tram'], {'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 17, 3.5], 'line-opacity': 0.75}, 'dbt');
-    line('t-metro', ['==', ['get', 'kind'], 'Metro'], {'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 17, 5], 'line-opacity': 0.5}, label);
-    line('t-picked', ['==', ['get', 'path'], -1], {'line-width': 5, 'line-opacity': 0.9}, label);
-    map.addLayer({id: 't-stops', type: 'circle', source: 'stops', minzoom: 14.5, paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 14.5, 2.5, 18, 6], 'circle-color': '#ffffff',
-      'circle-stroke-color': ['case', ['get', 'metro'], '#c0392b', '#2a2622'], 'circle-stroke-width': 2, 'circle-pitch-alignment': 'map'}}, label);
+    // Each line is a dark edge, the colour, and a light middle.
+    const width = (z0, w0, z1, w1) => ['interpolate', ['exponential', 1.4], ['zoom'], z0, w0, z1, w1], bus = ['in', ['get', 'kind'], ['literal', ['Bus', 'Night']]], tram = ['==', ['get', 'kind'], 'Tram'], metro = ['==', ['get', 'kind'], 'Metro'];
+    line('t-bus', bus, {'line-width': width(12.5, 0.7, 18, 5), 'line-opacity': 0.55}, 'dbt', {minzoom: 12.5});
+    line('t-tram-edge', tram, {'line-color': '#7c2d06', 'line-width': width(11, 1.4, 18, 10)}, 'dbt');
+    line('t-tram', tram, {'line-width': width(11, 0.9, 18, 7)}, 'dbt');
+    line('t-tram-mid', tram, {'line-color': '#ffc9a3', 'line-width': width(14, 0.4, 18, 2.2)}, 'dbt', {minzoom: 14.5});
+    line('t-metro-edge', metro, {'line-color': '#ffffff', 'line-width': width(11, 3.4, 18, 12), 'line-opacity': 0.85}, label);
+    line('t-metro', metro, {'line-width': width(11, 2, 18, 8), 'line-opacity': 0.9}, label);
+    line('t-picked', ['==', ['get', 'path'], -1], {'line-width': width(11, 4, 18, 12), 'line-opacity': 0.9}, label);
+    const dot = (id, filter, radius, ring, stroke, minzoom) => map.addLayer({id, type: 'circle', source: 'stops', filter, minzoom, paint: {'circle-radius': radius, 'circle-color': '#ffffff', 'circle-stroke-color': stroke, 'circle-stroke-width': ring, 'circle-pitch-alignment': 'map'}}, label);
+    dot('t-stops', ['!', ['get', 'metro']], width(14.5, 2.4, 18, 7), width(14.5, 1.5, 18, 3.5), '#2a2622', 14.5);
+    dot('t-stations', ['get', 'metro'], width(11.5, 2.2, 18, 11), width(11.5, 1.4, 18, 5), '#2a2622', 11.5);
     map.addLayer(layer, label);
-    ['t-stops'].forEach(l => { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); });
+    ['t-stops', 't-stations'].forEach(l => { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); });
   }
 
   function layers() {
     const see = (id, yes) => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', yes ? 'visible' : 'none');
-    see('t-metro', on && shown.has('Metro')); see('t-tram', on && shown.has('Tram')); see('t-stops', on); see('t-picked', on); see('vehicles', on);
+    ['t-metro', 't-metro-edge', 't-stations'].forEach(i => see(i, on && shown.has('Metro'))); ['t-tram', 't-tram-edge', 't-tram-mid'].forEach(i => see(i, on && shown.has('Tram'))); see('t-stops', on); see('t-picked', on); see('vehicles', on);
     see('t-bus', on && (shown.has('Bus') || shown.has('Night')));
     if (map.getLayer('t-bus')) map.setFilter('t-bus', ['in', ['get', 'kind'], ['literal', ['Bus', 'Night'].filter(k => shown.has(k))]]);
     map.triggerRepaint();
@@ -279,7 +328,7 @@ const Transport = (() => {
       describe();
       return true;
     }
-    const s = map.getZoom() >= 14.5 && map.queryRenderedFeatures([[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]], {layers: ['t-stops']})[0];
+    const s = map.queryRenderedFeatures([[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]], {layers: ['t-stations', 't-stops']})[0];
     if (s) { box.replaceChildren(); board(s.id, box); return true; }
     return false;
   }
