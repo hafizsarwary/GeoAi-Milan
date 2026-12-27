@@ -35,6 +35,10 @@
     <button data-place="area">Whole city</button>
   </div>
   </details>
+  <div id="work" role="group" aria-label="Your work">
+    <div class="row"><button id="undo" type="button" hidden>Undo</button><button id="redo" type="button" hidden>Redo</button><button id="savefile" type="button" hidden>Save to a file</button><button id="openfile" type="button">Open a file</button><button id="clearall" type="button" hidden>Clear all</button><input id="filepick" type="file" accept=".json,application/json" hidden></div>
+    <p id="workhint" role="status"></p>
+  </div>
   <section id="site">
     <h2>Your site</h2>
     <div class="row" id="newsite">
@@ -190,6 +194,7 @@
 <script src="ai.js"></script>
 <script src="create.js"></script>
 <script src="design.js"></script>
+<script src="work.js"></script>
 <script src="transport.js"></script>
 <script src="picture.js"></script>
 <script src="app.js"></script>

@@ -128,3 +128,4 @@ h3{font-size:16px;font-weight:600;margin:10px 0 4px}
 .compare{display:flex;gap:10px;align-items:center;margin:8px 0}.compare input{flex:1;min-width:0}.compare span{white-space:nowrap}
 @media(max-width:600px){#picturewish{font-size:16px}#pictureframe{width:min(calc(100vw - 58px),calc((100vh - 270px)*var(--shape,1)))}}
 @media(max-width:600px){.drawing #timebar{display:none}.drawing .maplibregl-ctrl-top-right{bottom:52px}}
+#objects .pair{display:flex;gap:6px}#info h3{margin:10px 0 0;font-size:16px}#workhint.problem,#info p.problem{color:var(--red);font-weight:600}

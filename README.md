@@ -150,6 +150,22 @@ are UTM 32N grid metres; on the ground they are about 0.04% longer. These are
 ideas, not real plans: no planning rules are checked. They are lost when the
 page is reloaded.
 
+## Change, undo and save
+- **Edit:** click something you created, or press Edit in the list. Change its size,
+  floors, height, roof, trees, turn or colour, or type how far to move it. **Move on
+  the map** lets you drag it. A change that crosses the border of the site or
+  another building of yours is refused. Shapes that fill the site cannot be moved.
+- **Undo and redo:** the buttons, or Ctrl+Z and Ctrl+Y. Up to 100 steps, until the
+  page is closed.
+- **Automatic save:** sites and objects are kept in this browser and come back at the
+  next visit. Clearing the browser's data deletes them. With the app open in two
+  tabs, the last change wins.
+- **Save to a file, Open a file:** a small JSON file with exact shapes, to keep or to
+  send. A file is fully checked before it is opened. The cards of the suggested
+  designs are not in it, only what stands on the map. API keys and sign-ins are never
+  saved with a design.
+- See `work.js`, and `edit` in `create.js`.
+
 ## Public transport
 **Transport** plays the metro, trams and buses of Wednesday 9 December 2026
 from the timetable. It is not live. Click a vehicle for its next stop, or a stop

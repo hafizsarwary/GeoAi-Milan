@@ -22,7 +22,7 @@ const Design = (() => {
   const SHAPES = ['bar', 'l_shape', 'u_shape', 'courtyard', 'tower_on_podium', 'round', 'hall'];
   const WALL = 10;                        // metres usually asked between facing walls with windows (DM 1444/1968)
   const el = id => document.getElementById(id);
-  let site = null, job = 0, answer = null, shown = -1;
+  let site = null, job = 0, answer = null;
 
   const num = (v, a, b, d) => Number.isFinite(+v) && +v !== 0 ? Math.max(a, Math.min(b, +v)) : d;
   const spin = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)];
@@ -290,7 +290,6 @@ Check before you answer:
 
   function show(i) {
     const p = answer.plans[i];
-    shown = i;
     try { Create.apply(site, p.objects, p.name); } catch (e) { console.error(e); say('This design could not be drawn: ' + e.message, true); }
     draw();
   }
@@ -301,11 +300,12 @@ Check before you answer:
     if (!answer) return;
     const add = (tag, text, to = box) => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
     answer.plans.forEach((p, i) => {
-      const card = add('article', ''), on = i === shown && Create.on(site).some(o => o.ai), head = add('div', '', card), t = p.stats;
+      const card = add('article', ''), on = Create.on(site).some(o => o.ai && o.design === p.name), head = add('div', '', card), t = p.stats;
       head.className = 'row'; add('h4', p.name, head);
       const b = add('button', on ? 'On the map' : 'Show', head);
       b.type = 'button'; b.setAttribute('aria-pressed', on); b.onclick = () => show(i);
       add('p', p.idea, card);
+      if (on && Create.on(site).some(o => o.edited)) add('p', 'You changed this design. The numbers here are of the original.', card).className = 'warn';
       const facts = [t.footprint ? n0(t.high) + ' m high' : 'No building', t.footprint && Site.size(t.floors) + ' of floors', t.footprint && 'covers ' + n0(t.share) + '% of the site', t.green && n0(t.green) + ' m² green', t.trees && 'keeps ' + t.kept + ' of ' + t.trees + ' public trees'].filter(Boolean);
       add('p', facts.join(' · '), card).className = 'numbers';
       const ul = add('ul', '', card);
@@ -314,12 +314,12 @@ Check before you answer:
       if (t.footprint && t.near < WALL) add('p', (t.near < 0.5 ? 'It touches a building next door.' : 'Only ' + Site.number(t.near, 1) + ' m from a building next door.') + ' Facing walls with windows usually need 10 m (DM 1444/1968).', card).className = 'warn';
     });
     add('p', answer.by + ' Sizes, trees and distances are measured by the app. Planning rules are not checked.');
-    const r = add('button', 'Remove the design'); r.type = 'button'; r.onclick = () => { Create.apply(site, [], ''); shown = -1; draw(); };
+    const r = add('button', 'Remove the design'); r.type = 'button'; r.onclick = () => { Create.apply(site, [], ''); draw(); };
   }
 
   function refresh(s) {                   // called when the site changes
     if (s === site) { if (answer) draw(); return; }
-    job++; site = s; answer = s && s.designs ? s.designs : null; shown = -1; say('');
+    job++; site = s; answer = s && s.designs ? s.designs : null; say('');
     el('suggest').disabled = el('askai').disabled = false;
     draw();
   }

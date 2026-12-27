@@ -351,9 +351,9 @@ const Scene = (() => {
     for (const {o, shape} of list) {
       const b = Site.box(shape.flat(2)), yards = o.kind !== 'park' ? [] : stores.filter(y => { const c = Site.box(y[0]); return c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1]; });
       const key = JSON.stringify([shape, yards, o.colour, o.roof, o.trees, o.tiers, o.walls]), old = parts.get(o.id);
-      if (old && old.key === key) { next.set(o.id, old); continue; }
+      if (old && old.key === key) { if (!o.garden) o.garden = old.garden; next.set(o.id, old); continue; }
       const p = build(o, shape, yards);
-      p.key = key;
+      p.key = key; p.garden = o.garden;
       if (gl) upload(p);
       next.set(o.id, p);
     }

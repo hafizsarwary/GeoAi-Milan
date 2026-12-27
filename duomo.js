@@ -203,7 +203,7 @@ const Duomo = (() => {
       const N = 8, c = i => bow ? [y - h + 2 * h * i / N, v + 0.6 + hood * Math.sin(Math.PI * i / N)] : [y - h + 2 * h * i / N, v + 0.6 + hood * (1 - Math.abs(2 * i / N - 1))];
       for (let i = 0; i < N; i++) { const [a, b] = c(i), [d, e] = c(i + 1); quad([F + 0.5, a, v + 0.6], [F + 0.5, d, v + 0.6], [F + 0.5, d, e], [F + 0.5, a, b], FRONT); quad([F + 1, a, b - 0.4], [F + 1, d, e - 0.4], [F + 1, d, e], [F + 1, a, b], PLAIN); quad([F, a, b], [F, d, e], [F + 1, d, e], [F + 1, a, b], PLAIN); }
     };
-    wall(-10.8, 47.2, 0, 52.6); wall(0, 52.6, 10.8, 47.2); spire(F - 0.4, 0, 52.4, 5.6, 0.9);
+    wall(-10.8, 47.2, 0, 52.6); wall(0, 52.6, 10.8, 47.2); statue(F - 0.4, 0, 52.4, 3.2);
     arch(0, 2.35, 0.6, 9, DOOR, 2.6, false); arch(0, 1.65, 18, 24.6, GLASS, 2, false); gothic([F, 0], Y, W, 3.9, 30, 40.6, 3, 0.7);
     for (const y of [-3, 3]) gothic([F, y], Y, W, 1.3, 42.6, 47, 0, 0.25);
     gothic([F, 0], Y, W, 1.7, 43.4, 49.6, 1, 0.3);

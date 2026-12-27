@@ -172,7 +172,7 @@ const Site = (() => {
     map.setFilter('dbt', ids.size ? ['match', ['id'], [...ids], false, true] : null);
     map.getSource('cut').setData({type: 'FeatureCollection', features: [...rest.values()]});
     City.hide(ids, [...rest.values()]);
-    onChange();
+    onChange(); Work.touch();
   }
 
   async function check() {
@@ -269,6 +269,20 @@ const Site = (() => {
     hint(''); refresh(); paint();
   }
 
+  // Put saved sites back. A site that was measured before is used again.
+  async function restore(list, at) {
+    const mine = ++job, made = list.map(q => Object.assign(q.old || measure(q.ring), {hidden: q.hidden}));
+    let failed = false;
+    stop(); hint('');
+    await Promise.all(made.filter(s => !s.found).map(async s => {
+      try { [s.found, s.trees] = await Promise.all([buildingsIn(s), Trees.inside(s.utm).catch(e => { console.warn(e); return null; })]); } catch (e) { console.error(e); failed = true; }
+    }));
+    if (mine !== job) return null;
+    sites = made; site = made[at] || null;
+    if (failed) hint('The buildings inside could not be checked. Check the connection and reload the page.', true);
+    return made;
+  }
+
   function open(s) {
     if (s === site || mode !== 'idle') return;
     leave(); site = s; refresh(); paint();
@@ -330,5 +344,6 @@ const Site = (() => {
   }
   return {start, open, area, ringArea, edgeMeets, inside, box, size, number, refresh: () => { sites = sites.filter(s => s === site || Create.on(s).length); refresh(); paint(); },
     clear: s => { if (s.found && s.found.ids.length) s.hidden = true; },
-    busy: () => mode !== 'idle', get: () => site};
+    busy: () => mode !== 'idle', get: () => site, all: () => ({sites, now: sites.indexOf(site)}), restore,
+    problem: ring => { const f = {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [ring]}}; return problem(measure(ring)) || (Libs.ValidateNotSelfIntersecting(f).valid ? '' : 'A border in this file crosses itself.'); }};
 })();
