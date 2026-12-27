@@ -215,7 +215,7 @@ const City = (() => {
     `#version 300 es
     precision highp float; ${Light.GLSL} ${Light.FIELD} in vec2 v_place; uniform sampler2D u_shade; uniform vec2 u_size; uniform float u_dark; uniform float u_add; out vec4 colour;
     void main() {
-      if (u_add > 0.5) { colour = vec4(vec3(1.0, 0.80, 0.55) * 0.085 * u_awake.w * seen(v_place), 0.0); return; }      // the glow of the city
+      if (u_add > 0.5) { float q = seen(v_place); colour = vec4(vec3(1.0, 0.80, 0.55) * mix(0.085 * q, 0.19 * q * q, smoothstep(1.2e-5, 7.0e-5, fwidth(v_place.x) + fwidth(v_place.y))) * u_awake.w, 0.0); return; }      // the glow of the city
       float dark = u_dark * texture(u_shade, gl_FragCoord.xy / u_size).r;
       colour = vec4(u_tint * (1.0 - dark * vec3(0.95, 0.93, 0.87)), 1.0);
     }`];

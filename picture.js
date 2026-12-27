@@ -21,14 +21,18 @@ const Picture = (() => {
 
   // ---- Sign in: the visitor approves this site at Pollinations (OAuth with PKCE) ----
   const text64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  // A secret for one sign-in, and its fingerprint for the address.
+  async function pair() {
+    const verifier = text64(crypto.getRandomValues(new Uint8Array(32)));
+    return {verifier, challenge: text64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))};
+  }
   const back = () => new URL('signin.html', location.href.split('#')[0]).href;
   async function sign() {
     if (!location.protocol.startsWith('http')) { say('Signing in works only on the website, not in the file on your computer.', true); return; }
     const w = window.open('', '_blank');               // opened at once, or the browser would block it
     if (!w) { say('The browser blocked the sign-in tab. Allow pop-ups for this site and try again.', true); return; }
-    const random = () => text64(crypto.getRandomValues(new Uint8Array(32)));
-    wait = {state: random(), verifier: random()};
-    const challenge = text64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(wait.verifier))));
+    const {verifier, challenge} = await pair();
+    wait = {state: (await pair()).verifier, verifier};
     w.location = HOME + '/authorize?' + new URLSearchParams({response_type: 'code', redirect_uri: back(), state: wait.state, code_challenge: challenge, code_challenge_method: 'S256', models: MODEL, budget: '1', expiry: '7'});
     say('Sign in and approve in the new tab. Then come back here.');
   }
@@ -149,5 +153,5 @@ const Picture = (() => {
     el('pictureslide').oninput = split;
     state();
   }
-  return {start, test: {prompt, take, wait: () => wait}};
+  return {start, pair, back, test: {prompt, take, wait: () => wait}};
 })();

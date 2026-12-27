@@ -93,14 +93,17 @@ switch, or remove it. There are two sources:
 - **Suggest 3 designs, free:** simple rules (`design.js`), no AI and no key. Sites
   above 1.2 hectares get several blocks on a grid.
 - **Ask an AI:** it reads your wish and the measured surroundings: border,
-  neighbours, heights, trees, streets and public transport. You need your own API
-  key. Models and prices are at the top of `design.js`.
-  - **Mistral** (default): free mode without a credit card, from
-    [console.mistral.ai](https://console.mistral.ai/). Mistral may train on free
-    requests; switch that off in its privacy settings.
+  neighbours, heights, trees, streets and public transport. Models and prices
+  are at the top of `design.js`.
+  - **Open models** (default): free through [OpenRouter](https://openrouter.ai/), up to
+    50 requests a day. You sign in there; no key is copied. The app reads which free
+    models exist and tries up to three. The companies that run them may learn from
+    what you send, and OpenRouter may first ask you to allow that in its
+    [privacy settings](https://openrouter.ai/settings/privacy).
   - **Claude:** paid per request, from [platform.claude.com](https://platform.claude.com/).
     The app shows the cost.
 
+Mistral was offered before. Its free plan stopped including API use in autumn 2026.
 Gemini is not offered: Google's terms allow only its paid service in apps that
 people in the European Economic Area can use.
 
@@ -199,7 +202,8 @@ Real data:
 - The sun's height and direction, calculated for Milan (NOAA formula). Shadows follow it.
 - How bright each area is at night: NASA Black Marble, a satellite picture from
   2016 with pixels of about 500 m. It is the same picture at every hour. If it
-  cannot load, all areas get the same light and the browser console says so.
+  cannot load, all areas get the same light and the time bar says so. The darkest and
+  brightest 5% of the city set the scale, so differences are easier to see.
 - Which vehicles run, and the first and last hour of each kind, from the timetable.
 
 Estimated by the app:

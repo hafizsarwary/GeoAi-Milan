@@ -1,23 +1,33 @@
 /* GeoAI Milano, step 11: design suggestions for a site. MIT licence.
-   Two sources give the same kind of plan: simple rules (free), or an AI (Mistral
-   or Claude) with the visitor's own API key. The key stays in this browser and
-   goes only to the company that made it. Whatever the source, this file builds the shapes, checks
+   Two sources give the same kind of plan: simple rules (free), or an AI: open
+   models that are free at OpenRouter, where the visitor signs in, or Claude with the
+   visitor's own API key. Keys stay in this browser and go only to their maker. Whatever the source, this file builds the shapes, checks
    them against the border, the other objects and the neighbours, and measures
    them. Nothing from the AI is drawn without these checks. */
 'use strict';
 const Design = (() => {
   // To change a model or a price, change it here. Dollars per million tokens, December 2026.
   const MODELS = {
-    'mistral-large-latest': {maker: 'mistral', name: 'Mistral Large', note: 'free, recommended'},
-    'mistral-medium-latest': {maker: 'mistral', name: 'Mistral Medium', note: 'free'},
+    open: {maker: 'router', name: 'Open models', note: 'free'},
     'claude-sonnet-5-6': {maker: 'claude', name: 'Claude Sonnet 5.6', note: 'about $0.05', input: 2, output: 10, effort: 'medium'},
     'claude-haiku-5-5': {maker: 'claude', name: 'Claude Haiku 5.5', note: 'under 1 cent', input: 0.1, output: 0.5},
     'claude-opus-5-6': {maker: 'claude', name: 'Claude Opus 5.6', note: 'about $0.10', input: 4, output: 20, effort: 'medium'},
   };
   const MAKERS = {
-    mistral: {name: 'Mistral', key: 'console.mistral.ai', about: 'Free, without a credit card, within Mistral\'s limits. Mistral may learn from what you send in free mode; you can switch that off in its privacy settings.'},
+    router: {name: 'an open model', sign: true, about: 'Free, up to 50 requests a day. Sign in at OpenRouter; there is no key to copy. The companies that run the free models may learn from what you send, so write nothing private.'},
     claude: {name: 'Claude', key: 'platform.claude.com', about: 'You pay Anthropic for each request. The app shows the cost.'},
   };
+  // Free models change often, so the list is read each time. These come first, if they are still there.
+  const LIKED = ['nvidia/nemotron-3.5-super-vl:free', 'z-ai/glm-5.3:free', 'google/gemma-4-31b-it:free'], ROUTER = 'https://openrouter.ai/api/v1/';
+  async function freeModels() {
+    try {
+      const d = await (await fetch(ROUTER + 'models', {signal: AbortSignal.timeout(15000)})).json();
+      const all = d.data.filter(m => /:free$/.test(m.id) && !m.id.startsWith('~') && m.context_length >= 60000 && (m.supported_parameters || []).includes('structured_outputs')).map(m => m.id);
+      const list = [...LIKED.filter(id => all.includes(id)), ...all.filter(id => !LIKED.includes(id))].slice(0, 3);
+      if (list.length) return list;
+    } catch (e) { console.warn('Model list:', e); }
+    return LIKED;
+  }
   const COLOURS = {cream: '#e6d5b0', terracotta: '#c07a55', grey: '#a9adb0', white: '#eceae4', brown: '#8d6b52', blue: '#5b87a8', green: '#7f9a78'};
   const SHAPES = ['bar', 'l_shape', 'u_shape', 'courtyard', 'tower_on_podium', 'round', 'hall'];
   const WALL = 10;                        // metres usually asked between facing walls with windows (DM 1444/1968)
@@ -228,27 +238,34 @@ Check before you answer:
       url = 'https://api.anthropic.com/v1/messages';
       headers = {'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'};
       body = {model, max_tokens: 16000, system: RULES, output_config: {format: {type: 'json_schema', schema: SCHEMA}, ...(m.effort && {effort: m.effort})}, messages: [{role: 'user', content: text}]};
-    } else {                              // Mistral accepts only these two headers from a web page
-      url = 'https://api.mistral.ai/v1/chat/completions';
+    } else {                              // only models that cost nothing; the next one answers if the first is busy
+      url = ROUTER + 'chat/completions';
       headers = {'content-type': 'application/json', authorization: 'Bearer ' + key};
-      body = {model, max_tokens: 12000, messages: [{role: 'system', content: RULES}, {role: 'user', content: text}], response_format: {type: 'json_schema', json_schema: {name: 'designs', strict: true, schema: SCHEMA}}};
+      body = {models: await freeModels(), max_tokens: 12000, reasoning: {enabled: false}, messages: [{role: 'system', content: RULES + '\n\nAnswer only with JSON that follows this schema:\n' + JSON.stringify(SCHEMA)}, {role: 'user', content: text}], response_format: {type: 'json_schema', json_schema: {name: 'designs', strict: true, schema: SCHEMA}}};
     }
     let r, d;
     try { r = await fetch(url, {method: 'POST', signal: AbortSignal.timeout(240000), headers, body: JSON.stringify(body)}); }
-    catch (e) { throw new Error(e.name === 'TimeoutError' ? who + ' took too long. Try again.' : who + ' could not be reached. Check the connection, or a blocker in the browser.'); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? name(who) + ' took too long. Try again.' : name(who) + ' could not be reached. Check the connection, or a blocker in the browser.'); }
     try { d = await r.json(); } catch (e) { d = {}; }
-    if (!r.ok) {
-      const why = String((d.error && d.error.message) || d.message || d.detail || '');
-      throw new Error(r.status === 401 ? 'The API key is not accepted. Copy it again from ' + MAKERS[m.maker].key + '.' : /credit|billing/i.test(why) ? 'The API account has no credit left.' : r.status === 429 ? 'Too many requests, or the limit is reached. Wait a minute and try again' + (claude ? '.' : ', or choose the other free model.') : r.status >= 500 ? who + ' is busy. Try again in a minute.' : who + ' refused the request (' + r.status + '): ' + why.slice(0, 200));
+    const wrong = d.error || (!claude && d.choices && d.choices[0] && d.choices[0].error);      // OpenRouter can report a problem inside a normal answer
+    if (!r.ok || wrong) {
+      const why = String((wrong && wrong.message) || d.message || d.detail || ''), code = r.ok ? +wrong.code || 500 : r.status;
+      console.warn('Design AI:', code, why);
+      if (!claude) {
+        if (code === 401) { store.clear('router'); choose(); }
+        throw new Error(code === 401 ? 'The sign-in has ended. Sign in again.' : /data policy|privacy|publication|training/i.test(why) ? 'OpenRouter needs your permission first, because free models may learn from what you send. Allow free models at openrouter.ai/settings/privacy, then try again.' : code === 402 ? 'Your OpenRouter account has a negative balance, so free models are blocked too.' : code === 429 ? (/day|daily/i.test(why) ? 'The 50 free requests of today are used. Try again tomorrow.' : 'The free models are busy. Wait a minute and try again.') : code === 404 ? 'No free model is available right now. Try again later, or use the 3 free designs.' : code >= 500 ? 'The free models are busy. Try again in a minute.' : 'OpenRouter refused the request (' + code + '): ' + why.slice(0, 200));
+      }
+      throw new Error(code === 401 ? 'The API key is not accepted. Copy it again from ' + MAKERS[m.maker].key + '.' : /credit|billing/i.test(why) ? 'The API account has no credit left.' : code === 429 ? 'Too many requests, or the limit is reached. Wait a minute and try again.' : code >= 500 ? who + ' is busy. Try again in a minute.' : who + ' refused the request (' + code + '): ' + why.slice(0, 200));
     }
     const u = d.usage || {}, cost = claude ? ((u.input_tokens || 0) * m.input + (u.output_tokens || 0) * m.output) / 1e6 : 0, choice = (d.choices || [])[0] || {};
     if (d.stop_reason === 'refusal') throw new Error('Claude did not want to answer this wish. Change the text and try again.');
     const parts = claude ? d.content : [].concat((choice.message && choice.message.content) || []).map(c => typeof c === 'string' ? {type: 'text', text: c} : c);
     let out = null;
-    if (d.stop_reason !== 'max_tokens' && choice.finish_reason !== 'length') try { out = JSON.parse((parts || []).filter(c => c.type === 'text').map(c => c.text).join('')); } catch (e) { console.warn(e); }
+    if (d.stop_reason !== 'max_tokens' && choice.finish_reason !== 'length') try { const t = (parts || []).filter(c => c.type === 'text').map(c => c.text).join(''); out = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e) { console.warn(e); }
     if (!out || !Array.isArray(out.options) || !out.options.length) throw new Error('The answer was not complete' + (claude ? ' (cost about ' + dollars(cost) + ')' : '') + '. Try again.');
-    return {options: out.options.slice(0, 3), by: 'Designed by ' + m.name + '.' + (claude ? ' This request cost about ' + dollars(cost) + '.' : '')};
+    return {options: out.options.slice(0, 3), by: 'Designed by ' + (claude ? m.name : String(d.model || 'an open model').replace(/^.*\//, '').replace(/:free$/, '')) + '.' + (claude ? ' This request cost about ' + dollars(cost) + '.' : '')};
   }
+  const name = s => s[0].toUpperCase() + s.slice(1);
   const dollars = v => v < 0.01 ? 'less than 1 cent' : '$' + v.toFixed(2);
 
   // ---- Panel ----
@@ -263,11 +280,37 @@ Check before you answer:
   const maker = () => MODELS[el('model').value].maker;
   function choose() {                     // the model changed: show its company and key
     const k = maker(), m = MAKERS[k];
+    const has = !!store.get(k);
+    el('keylabel').hidden = el('apikey').hidden = !!m.sign; el('aisign').hidden = !m.sign || has;
+    el('askai').hidden = !!m.sign && !has; el('forget').hidden = !has; el('forget').textContent = m.sign ? 'Sign out' : 'Forget key';
     el('keylabel').textContent = m.name + ' API key';
-    el('apikey').placeholder = 'From ' + m.key;
+    el('apikey').placeholder = m.key ? 'From ' + m.key : '';
     el('apikey').value = store.get(k); el('keepkey').checked = store.kept(k);
     el('aiabout').textContent = m.about;
     el('askai').textContent = 'Ask ' + m.name;
+  }
+
+  // Sign in at OpenRouter (OAuth with PKCE). The code it sends back is useless without our secret.
+  let secret = null;
+  async function sign() {
+    if (!location.protocol.startsWith('http')) { say('Signing in works only on the website, not in the file on your computer.', true); return; }
+    const w = window.open('', '_blank');
+    if (!w) { say('The browser blocked the sign-in tab. Allow pop-ups for this site and try again.', true); return; }
+    const p = await Picture.pair();
+    secret = p.verifier;
+    w.location = 'https://openrouter.ai/auth?' + new URLSearchParams({callback_url: Picture.back(), code_challenge: p.challenge, code_challenge_method: 'S256'});
+    say('Sign in and approve in the new tab. Then come back here.');
+  }
+  async function signed({data}) {
+    if (!secret || !data || data.state) return;      // answers with a state belong to the picture tool
+    const verifier = secret;
+    secret = null;
+    if (!data.code) { say('You did not sign in.', true); return; }
+    try {
+      const r = await fetch(ROUTER + 'auth/keys', {method: 'POST', signal: AbortSignal.timeout(30000), headers: {'content-type': 'application/json'}, body: JSON.stringify({code: data.code, code_verifier: verifier, code_challenge_method: 'S256'})}), d = await r.json();
+      if (!r.ok || !d.key) throw new Error((d.error && d.error.message) || r.status);
+      store.set('router', d.key, el('keepkey').checked); choose(); say('Signed in. Write a wish and press Ask.');
+    } catch (e) { console.warn('Sign-in:', e); say('The sign-in did not work. Try again.', true); }
   }
 
   async function run(source) {
@@ -326,16 +369,20 @@ Check before you answer:
 
   function start() {
     for (const [id, m] of Object.entries(MODELS)) { const o = document.createElement('option'); o.value = id; o.textContent = m.name + ' (' + m.note + ')'; el('model').append(o); }
-    el('model').onchange = choose; choose();
+    store.clear('mistral');                // offered before; its free plan no longer includes API use
+    el('model').onchange = () => { choose(); say(''); }; choose();
+    el('aisign').onclick = sign;
+    if ('BroadcastChannel' in window) new BroadcastChannel('geoai-signin').addEventListener('message', signed);
     el('suggest').onclick = () => run(async s => ({options: rules(s), by: 'Made by simple rules, free and without AI.'}));
     el('aiform').onsubmit = e => {
       e.preventDefault();
-      const key = el('apikey').value.trim(), k = maker(), m = MAKERS[k];
-      if (key.length < 20 || /\s/.test(key) || (k === 'claude') !== key.startsWith('sk-ant-')) { say('Enter your ' + m.name + ' API key first. You get it at ' + m.key + '.', true); el('apikey').focus(); return; }
-      store.set(k, key, el('keepkey').checked);
-      run(s => { say(m.name + ' is designing. This can take a minute or two…'); return ask(s, el('wish').value.trim(), key, el('model').value); });
+      const k = maker(), m = MAKERS[k], key = m.sign ? store.get(k) : el('apikey').value.trim();
+      if (m.sign && !key) { choose(); return; }
+      if (!m.sign && (key.length < 20 || /\s/.test(key) || !key.startsWith('sk-ant-'))) { say('Enter your ' + m.name + ' API key first. You get it at ' + m.key + '.', true); el('apikey').focus(); return; }
+      store.set(k, key, el('keepkey').checked); el('forget').hidden = false;
+      run(s => { say(name(m.name) + ' is designing. This can take a minute or two…'); return ask(s, el('wish').value.trim(), key, el('model').value); });
     };
-    el('forget').onclick = () => { store.clear(maker()); el('apikey').value = ''; el('keepkey').checked = false; say('The key was removed from this browser.'); };
+    el('forget').onclick = () => { store.clear(maker()); el('apikey').value = ''; el('keepkey').checked = false; choose(); say(MAKERS[maker()].sign ? 'Signed out on this site.' : 'The key was removed from this browser.'); };
   }
 
   return {start, refresh, test: {plan, rules, brief, settle, SCHEMA}};

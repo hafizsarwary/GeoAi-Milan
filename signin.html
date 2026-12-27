@@ -3,7 +3,7 @@
 <title>GeoAI Milano, sign-in</title>
 <p id="text" style="font:18px/1.4 system-ui,sans-serif;margin:2em">Signed in. You can close this tab and go back to the map.</p>
 <script>
-// Pollinations sends the visitor back here with a one-time code. Hand it to the map and close.
+// Pollinations and OpenRouter send the visitor back here with a one-time code. Hand it to the map and close.
 const q = new URLSearchParams(location.search), line = new BroadcastChannel('geoai-signin');
 history.replaceState(null, '', location.pathname);
 if (q.get('error') || !q.get('code')) document.getElementById('text').textContent = 'Not signed in. You can close this tab and try again on the map.';

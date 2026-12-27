@@ -48,13 +48,26 @@ const Light = (() => {
 
   // ---- Night lights measured from space ----
   const N = 256, tx = Math.floor((LON + 180) / 360 * N), ty = Math.floor((1 - Math.asinh(Math.tan(LAT * Math.PI / 180)) / Math.PI) / 2 * N);
-  let texture = null, picture = null, measured = false;
+  let texture = null, picture = null, measured = false, failed = false, range = [-0.3, 1.1];
   function fetchMarble() {
     if (picture) return;
     picture = new Image(); picture.crossOrigin = 'anonymous';
-    picture.onload = () => { measured = true; if (texture) { texture.old = true; } if (map) map.triggerRepaint(); };
-    picture.onerror = () => { console.warn('The NASA night lights did not load. The lights are the same everywhere.'); };
+    picture.onload = () => { measured = true; range = spread(); label(); if (texture) { texture.old = true; } if (map) map.triggerRepaint(); };
+    picture.onerror = () => { failed = true; label(); console.warn('The NASA night lights did not load. The lights are the same everywhere.'); };
     picture.src = MARBLE + ty + '/' + tx + '.png';
+  }
+  // The darkest and brightest 5% inside the city set the scale, so that differences can be seen.
+  function spread() {
+    try {
+      const c = document.createElement('canvas'), w = c.width = picture.naturalWidth, h = c.height = picture.naturalHeight, g = c.getContext('2d', {willReadFrequently: true}), v = [];
+      g.drawImage(picture, 0, 0);
+      const at = (lon, lat) => [((lon + 180) / 360 * N - tx) * w, ((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * N - ty) * h], a = at(9.04, 45.54), b = at(9.28, 45.39);
+      const d = g.getImageData(Math.floor(a[0]), Math.floor(a[1]), Math.ceil(b[0] - a[0]), Math.ceil(b[1] - a[1])).data;
+      for (let i = 0; i < d.length; i += 4) v.push((0.34 * d[i] + 0.33 * d[i + 1] + 0.33 * d[i + 2]) / 255);
+      v.sort((x, y) => x - y);
+      const lo = v[Math.floor(v.length * 0.05)], hi = v[Math.floor(v.length * 0.95)];
+      return hi - lo > 0.03 ? [lo, hi] : [lo - 1, lo + 0.4];
+    } catch (e) { console.warn(e); return [0.12, 0.92]; }
   }
   function bind(gl) {
     gl.activeTexture(gl.TEXTURE1);
@@ -73,14 +86,14 @@ const Light = (() => {
 
   // For the shaders. seen() gives the brightness of a place at night, 0 to 1.
   const GLSL = 'uniform vec3 u_sun; uniform vec3 u_tint; uniform vec4 u_awake;';
-  const FIELD = 'uniform sampler2D u_marble; float seen(vec2 p) { return mix(0.18, 1.0, smoothstep(0.12, 0.92, dot(texture(u_marble, p).rgb, vec3(0.34, 0.33, 0.33)))); }';
+  const FIELD = 'uniform sampler2D u_marble; uniform vec2 u_range; float seen(vec2 p) { return mix(0.22, 1.0, clamp((dot(texture(u_marble, p).rgb, vec3(0.34, 0.33, 0.33)) - u_range.x) / (u_range.y - u_range.x), 0.0, 1.0)); }';
   const place = p => [(p[0] * N - tx), (p[1] * N - ty)];      // mercator 0..1 to the picture
   function uniforms(gl, at) {
     const n = state();
     if (at.u_sun) gl.uniform3fv(at.u_sun, n.dir);
     if (at.u_tint) gl.uniform3fv(at.u_tint, n.tint);
     if (at.u_awake) gl.uniform4fv(at.u_awake, n.awake);
-    if (at.u_marble) { bind(gl); gl.uniform1i(at.u_marble, 1); }
+    if (at.u_marble) { bind(gl); gl.uniform1i(at.u_marble, 1); gl.uniform2fv(at.u_range, range); }
   }
 
   // ---- Street lamps, along the real streets of the background map ----
@@ -174,7 +187,7 @@ const Light = (() => {
     if (document.activeElement !== slide || playing) slide.value = Math.floor(clock / 60);
     slide.setAttribute('aria-valuetext', time(clock));
     const morning = clock < 12 * 3600;
-    el('tsky').textContent = (h > 6 ? 'Day' : h > -0.833 ? (morning ? 'Early sun' : 'Evening sun') : h > -6 ? (morning ? 'Dawn' : 'Dusk') : 'Night') + (n.lamps > 0.5 ? ', lights on' : '') + '. Sunrise ' + time(rise) + ', sunset ' + time(set);
+    el('tsky').textContent = (h > 6 ? 'Day' : h > -0.833 ? (morning ? 'Early sun' : 'Evening sun') : h > -6 ? (morning ? 'Dawn' : 'Dusk') : 'Night') + (n.lamps > 0.5 ? ', lights on' : '') + '. Sunrise ' + time(rise) + ', sunset ' + time(set) + (n.lamps > 0.5 ? (measured ? '. Area brightness: NASA, 2016' : failed ? '. The NASA night picture did not load' : '') : '');
   }
 
   function go(s, still) {
@@ -215,5 +228,5 @@ const Light = (() => {
   }
 
   return {GLSL, FIELD, start, state, uniforms, lamps, bar, play, pace, go, apply, place, programs: compile => { lamp = compile(...LAMP); return [lamp]; },
-    N, clock: () => clock, playing: () => playing, speed: () => speed, test: {sun, rise, set, measured: () => measured, busy: () => busy, streets}};
+    N, clock: () => clock, playing: () => playing, speed: () => speed, test: {sun, rise, set, measured: () => measured, range: () => range, busy: () => busy, streets}};
 })();
