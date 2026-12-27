@@ -162,6 +162,29 @@ for its next departures.
 Rebuild with `python pipeline/build_transport.py path/to/data.json.gz`, using
 the data file of Milano After Dark.
 
+## Time of day
+
+One bar sets the time for the daylight, the city lights and the public transport.
+Drag it, press Play, or press Now. It shows Wednesday 9 December 2026, the day of
+the timetable, so sunrise is 07:50 and sunset 16:40.
+
+Real data:
+- The sun's height and direction, calculated for Milan (NOAA formula). Shadows follow it.
+- How bright each area is at night: NASA Black Marble, a satellite picture from
+  2016 with pixels of about 500 m. It is the same picture at every hour. If it
+  cannot load, all areas get the same light and the browser console says so.
+- Which vehicles run, and the first and last hour of each kind, from the timetable.
+
+Estimated by the app:
+- Which windows are lit and when. The share of lit windows by hour is a guess for
+  homes, offices and shops.
+- Street lamps. Milan publishes no open lamp positions, so lights stand every 28 m
+  along OpenStreetMap streets.
+- The light on landmarks and on vehicles.
+
+The bar appears with Realistic or Transport. Without Realistic the time changes the
+transport only. `light.js` holds all of this.
+
 ## Publish free with GitHub Pages
 1. Create a public repository and upload everything in this folder.
 2. Settings > Pages > Deploy from a branch > `main` and `/ (root)` > Save.
@@ -200,6 +223,7 @@ are in `pipeline/libs.js`). The yellow survey view loads only when it is shown.
   both CC BY 4.0 and CC BY 2.5 IT; both allow reuse with credit.
 - Trees: Comune di Milano, dataset DS2484, CC BY 4.0, adapted.
 - Timetable: AMAT / ATM, published by the Comune di Milano, Creative Commons Attribution, adapted.
+- Night lights: NASA Earth Observatory, Black Marble 2016, through NASA GIBS (free to use).
 - Background map: OpenFreeMap, OpenMapTiles, data (c) OpenStreetMap contributors (ODbL).
 - MapLibre GL JS: BSD-3-Clause. Titillium Web: OFL-1.1.
   Terra Draw and polygon-clipping: MIT. vector-tile and pbf: BSD-3-Clause.

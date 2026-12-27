@@ -4,7 +4,7 @@
    the likely type of each building in data/looks.js. No photos are used. */
 'use strict';
 const City = (() => {
-  const STRIDE = 20, KEEP = 60, SUN = [-0.45, 0.6, 0.66];     // light from the south-west; y points south
+  const STRIDE = 20, KEEP = 60;
   let planted = [];
   let map, readTile, gl, walls, shade, ground, picker, on = false, looks = null, selected = -1;
   let hidden = new Set(), rest = [], tiles = new Map(), wanted = [], version = 0, frame = null, plane = null;
@@ -57,8 +57,9 @@ const City = (() => {
   const VERTEX = `#version 300 es
     layout(location=0) in vec2 a_pos; layout(location=1) in vec4 a_cm; layout(location=2) in float a_id; layout(location=3) in vec2 a_look; layout(location=4) in vec2 a_dir;
     uniform mat4 u_matrix; uniform float u_unit; uniform vec2 u_shift; uniform float u_selected;
-    out vec2 v_pos; out vec3 v_wall; flat out float v_top; flat out vec2 v_look; flat out vec2 v_dir; flat out float v_id; flat out float v_hot;
+    out vec2 v_pos; out vec3 v_wall; flat out float v_top; flat out vec2 v_look; flat out vec2 v_dir; flat out float v_id; flat out float v_hot; uniform vec3 u_tile; out vec2 v_place;
     void main() {
+      v_place = u_tile.xy + a_pos * u_tile.z;
       vec4 c = a_cm * 0.01;
       v_pos = a_pos; v_wall = vec3(c.y, c.x, c.z); v_top = c.w; v_look = a_look; v_dir = a_dir / 127.0; v_id = a_id; v_hot = abs(a_id - u_selected) < 0.5 ? 1.0 : 0.0;
       // u_shift is zero for the building itself, and flattens it along the sunlight for its shadow.
@@ -69,6 +70,7 @@ const City = (() => {
   const CLIP = 'uniform vec4 u_clip; in vec2 v_pos; void inTile() { if (v_pos.x < u_clip.x || v_pos.y < u_clip.y || v_pos.x >= u_clip.z || v_pos.y >= u_clip.w) discard; }';
   const FRAGMENT = `#version 300 es
     precision highp float; ${CLIP}
+    ${Light.GLSL} ${Light.FIELD} in vec2 v_place;
     uniform float u_unit; in vec3 v_wall; flat in float v_top; flat in vec2 v_look; flat in vec2 v_dir; flat in float v_id; flat in float v_hot; out vec4 colour;
     float band(float x, float a, float b, float px) {
       float w = max(px, 1e-4) * 0.75, f = fract(x);
@@ -84,18 +86,18 @@ const City = (() => {
       inTile();
       float s = mod(v_id, 211.0), type = floor(v_look.x / 32.0), pick = v_look.x - type * 32.0, kind = v_look.y;
       int tone = int(mod(pick, 8.0)); float r1 = hash(vec2(pick, type) + 3.7), r2 = hash(vec2(pick, type) + 9.1);
-      vec3 c; float light;
+      vec3 c, glow = vec3(0.0); float light, town = seen(v_place), lamp = u_awake.w;
       if (kind > 1.5) {                                      // ---- roofs
         vec2 w = v_pos * u_unit; float along = dot(w, v_dir), across = v_wall.x, wide = max(v_wall.z, 0.1);
         float pa = fwidth(along), pc = fwidth(across), near = 1.0 - smoothstep(0.15, 0.6, max(pa, pc));
         bool tiled = type < 0.5 || (type == 1.0 && r1 < 0.55) || (type == 4.0 && r1 < 0.35) || (type == 5.0 && r1 < 0.12);
-        light = 1.0;
+        light = 0.80 + 0.22 * min(1.0, u_sun.z / 0.6);
         if (tiled) {
           c = TILE[int(mod(pick, 4.0))] * (0.90 + 0.2 * noise(w * 0.35 + s));
           c *= 1.0 - 0.16 * near * band(along / 0.28, 0.0, 0.35, pa / 0.28) - 0.10 * near * band(across / 0.42, 0.0, 0.25, pc / 0.42);
           if (kind < 2.5) {                                  // two slopes, one in the light
             vec2 down = vec2(-v_dir.y, v_dir.x) * (across < wide * 0.5 ? -1.0 : 1.0);
-            light = 0.94 + 0.20 * dot(down, normalize(vec2(${SUN[0]}, ${SUN[1]})));
+            light = 0.90 + 0.20 * dot(down, normalize(u_sun.xy + 1e-4)) + 0.06 * u_sun.z;
             c = mix(c, c * 1.12, 1.0 - smoothstep(0.18, 0.18 + pc, abs(across - wide * 0.5)));
           }
           vec2 cell = floor(vec2(along / 5.5, across / 3.2)), f = fract(vec2(along / 5.5, across / 3.2));   // roof windows, chimneys
@@ -115,7 +117,7 @@ const City = (() => {
       } else {                                               // ---- walls
         float u = v_wall.x, v = v_wall.y, len = v_wall.z, pu = fwidth(u), pv = fwidth(v);
         vec3 n = vec3(v_dir, 0.0);
-        light = 0.70 + 0.36 * max(0.0, dot(n, vec3(${SUN})));
+        light = 0.70 + 0.36 * max(0.0, dot(n, u_sun));
         c = type < 0.5 ? OLD[tone] : type < 1.5 ? NEW[tone] : type == 3.0 ? mix(vec3(.80, .79, .75), vec3(.62, .68, .70), r1) : type == 6.0 ? vec3(.80, .76, .69) : type == 2.0 ? vec3(.55, .60, .63) : mix(OLD[tone], vec3(.80, .78, .74), 0.45);
         c *= 0.95 + 0.08 * noise(vec2(u * 0.5, v * 0.25) + s);
         bool open = kind < 0.5;
@@ -139,11 +141,13 @@ const City = (() => {
               c = mix(c, pane, fits * band(x, 0.32, 0.68, px) * band(y, 0.16, 0.80, py));
               c = mix(c, vec3(.86, .84, .80), fits * sharp * band(x, 0.49, 0.51, px) * band(y, 0.16, 0.80, py));
               c *= 1.0 - 0.10 * band(y, 0.0, 0.05, py);
+              glow += fits * band(x, 0.32, 0.68, px) * band(y, 0.16, 0.80, py) * mix(u_awake.x, step(hash(vec2(cell + s + 13.0, floor(y) + 5.0)), u_awake.x), sharp) * mix(vec3(1.0, .74, .40), vec3(1.0, .88, .66), h);
             } else {
               bool ribbon = r1 > 0.72;
               float wide = ribbon ? 0.06 : 0.27;
               if (hash(vec2(cell + s, floor(y) + 40.0)) > 0.7) pane = mix(pane, vec3(.80, .77, .71), sharp * step(0.45, fract(y)));   // roller blinds
               c = mix(c, pane, fits * band(x, wide, 1.0 - wide, px) * band(y, 0.33, 0.80, py));
+              glow += fits * band(x, wide, 1.0 - wide, px) * band(y, 0.33, 0.80, py) * mix(u_awake.x, step(hash(vec2(cell + s + 13.0, floor(y) + 5.0)), u_awake.x), sharp) * mix(vec3(1.0, .76, .44), vec3(.98, .92, .78), h);
               if (!ribbon && r2 > 0.35 && len > 6.0) {       // balconies, one above the other
                 float has = step(0.55, hash(vec2(cell, s + 7.0))) * fits;
                 vec3 rail = r2 > 0.7 ? vec3(.80, .79, .76) : mix(c, vec3(.30, .32, .33), 0.45 + 0.35 * band(x * bay / 0.16, 0.0, 0.45, pu / 0.16));
@@ -160,6 +164,7 @@ const City = (() => {
             if (shops > 0.5) {
               c = mix(c, vec3(.16, .17, .18), edge * band(q, 0.08, 0.92, pq) * span(v, 0.3, high + 0.15, pv));
               c = mix(c, lit, edge * band(q, 0.11, 0.89, pq) * span(v, 0.42, high, pv));
+              glow += edge * band(q, 0.11, 0.89, pq) * span(v, 0.42, high, pv) * mix(u_awake.z, step(h, u_awake.z), 1.0 - smoothstep(0.25, 0.7, pq)) * vec3(1.0, .86, .62) * 0.95;
               c = mix(c, vec3(.16, .17, .18), edge * band(q, 0.49, 0.51, pq) * span(v, 0.42, high, pv));
               if (type != 5.0 && h > 0.55) c = mix(c, h > 0.85 ? vec3(.62, .24, .20) : h > 0.7 ? vec3(.24, .38, .32) : vec3(.86, .82, .74), edge * band(q, 0.06, 0.94, pq) * span(v, high + 0.05, high + 0.6, pv));
             } else {
@@ -177,6 +182,8 @@ const City = (() => {
           vec3 sky = mix(vec3(.30, .40, .47), vec3(.62, .73, .80), clamp(v / max(v_top, 1.0), 0.0, 1.0) * 0.8 + 0.12 * r1);
           vec3 pane = sky * (0.86 + 0.26 * h * (1.0 - smoothstep(0.3, 0.8, max(px, py))));
           c = mix(mix(vec3(.72, .73, .73), vec3(.34, .37, .39), step(0.5, r2)), pane, band(x, 0.05, 0.95, px) * band(y, r1 > 0.5 ? 0.05 : 0.24, 0.97, py));
+          float fine = 1.0 - smoothstep(0.3, 0.8, max(px, py)), room = hash(vec2(floor(x / 4.0) + s, floor(y)));
+          glow += band(x, 0.05, 0.95, px) * band(y, 0.24, 0.90, py) * mix(u_awake.y, step(room, u_awake.y), fine) * vec3(.92, .95, .86) * (0.65 + 0.3 * h);
         } else if (type == 3.0) {                            // workshops and warehouses
           c *= 1.0 - 0.10 * band(u / 0.9, 0.0, 0.25, pu / 0.9);
           c = mix(c, vec3(.33, .40, .44), (open ? 1.0 : 0.0) * edge * band(u / 5.0, 0.06, 0.94, pu / 5.0) * span(v, v_top * 0.62, v_top * 0.84, pv));
@@ -188,10 +195,13 @@ const City = (() => {
           float bays = max(1.0, floor(len / 6.0)), x = u / (len / bays), px = pu / (len / bays);
           if (open && len > 5.0) c = mix(c, vec3(.33, .32, .31), band(x, 0.38, 0.62, px) * span(v, v_top * 0.28, v_top * 0.70, pv));
           c *= 1.0 + 0.06 * band(x, 0.0, 0.1, px);
+          glow += c * vec3(1.0, .86, .62) * 0.75 * exp(-v / max(v_top * 0.8, 4.0));      // landmarks are lit from below
         }
+        glow += c * vec3(1.0, .82, .56) * 0.50 * exp(-v / 5.0) * town;      // light from the street
         c *= mix(0.74, 1.0, smoothstep(0.0, 4.0, v));        // less light between the houses
       }
-      c = mix(c * light, vec3(.70, .17, .17) * light, 0.6 * v_hot);
+      c = c * light * u_tint * mix(1.0, 0.75 + 0.5 * town, lamp) + glow * lamp * (0.6 + 0.4 * town);
+      c = mix(c, vec3(.70, .17, .17) * max(light * u_tint, vec3(0.55)), 0.6 * v_hot);
       colour = vec4(c, 1.0);
     }`;
   const SHADE = `#version 300 es
@@ -200,10 +210,14 @@ const City = (() => {
     precision highp float; ${CLIP} flat in float v_id; out vec4 colour;
     void main() { inTile(); colour = vec4(mod(v_id, 256.0), mod(floor(v_id / 256.0), 256.0), floor(v_id / 65536.0), 0.0) / 255.0; }`;
   const GROUND = [`#version 300 es
-    layout(location=0) in vec2 a_pos; uniform mat4 u_matrix; void main() { gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0); }`,
+    layout(location=0) in vec2 a_pos; uniform mat4 u_matrix; uniform vec3 u_tile; out vec2 v_place; void main() { v_place = u_tile.xy + a_pos * u_tile.z; gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0); }`,
     `#version 300 es
-    precision highp float; uniform sampler2D u_shade; uniform vec2 u_size; uniform float u_dark; out vec4 colour;
-    void main() { colour = vec4(0.05, 0.07, 0.13, 1.0) * texture(u_shade, gl_FragCoord.xy / u_size).r * u_dark; }`];
+    precision highp float; ${Light.GLSL} ${Light.FIELD} in vec2 v_place; uniform sampler2D u_shade; uniform vec2 u_size; uniform float u_dark; uniform float u_add; out vec4 colour;
+    void main() {
+      if (u_add > 0.5) { colour = vec4(vec3(1.0, 0.80, 0.55) * 0.085 * u_awake.w * seen(v_place), 0.0); return; }      // the glow of the city
+      float dark = u_dark * texture(u_shade, gl_FragCoord.xy / u_size).r;
+      colour = vec4(u_tint * (1.0 - dark * vec3(0.95, 0.93, 0.87)), 1.0);
+    }`];
 
   function compile(vertex, fragment) {
     const add = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
@@ -269,24 +283,25 @@ const City = (() => {
   }
   function paint(program, m, list, shift) {
     gl.useProgram(program.p);
-    gl.uniform2fv(program.at.u_shift, shift);
+    gl.uniform2fv(program.at.u_shift, shift); Light.uniforms(gl, program.at);
     if (program.at.u_selected) gl.uniform1f(program.at.u_selected, selected);
     for (const [t, clip] of list) {
       if (!t.count) continue;
       gl.uniformMatrix4fv(program.at.u_matrix, false, place(m, t));
       gl.uniform1f(program.at.u_unit, metres(t.z, t.y, t.extent)); gl.uniform4fv(program.at.u_clip, clip);
+      if (program.at.u_tile) { const n = 2 ** t.z, o = Light.place([t.x / n, t.y / n]); gl.uniform3f(program.at.u_tile, o[0], o[1], Light.N / n / t.extent); }
       gl.bindVertexArray(t.vao); gl.drawElements(gl.TRIANGLES, t.count, gl.UNSIGNED_INT, 0);
     }
     gl.bindVertexArray(null);
   }
 
   let now = [], ready = false, last = null, spot = null;
-  const shadows = () => map.getZoom() >= 14.3;
+  const shadows = () => map.getZoom() >= 14.3 && Light.state().day > 0;
   const layer = {
     id: 'city', type: 'custom', renderingMode: '3d',
     onAdd(_, context) {
       gl = context;
-      walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND); picker = compile(VERTEX, PICK); planted = Trees.start(map, gl, compile);
+      walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND); picker = compile(VERTEX, PICK); planted = [...Trees.start(map, gl, compile), ...Light.programs(compile)];
       plane = {vao: gl.createVertexArray(), buffer: gl.createBuffer()};
       gl.bindVertexArray(plane.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plane.buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -309,8 +324,8 @@ const City = (() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, frame.t, 0);
       gl.viewport(0, 0, w, h); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-      paint(shade, args.defaultProjectionData.mainMatrix, now, [0.5, -0.66]);
-      Trees.shade([0.5, -0.66]);
+      paint(shade, args.defaultProjectionData.mainMatrix, now, Light.state().shadow);
+      Trees.shade(Light.state().shadow);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     },
     render(_, args) {
@@ -321,15 +336,19 @@ const City = (() => {
       paint(walls, m, now, [0, 0]);
       gl.disable(gl.CULL_FACE); gl.frontFace(gl.CCW);
       Trees.draw();
-      if (!shadows() || !frame) return;
-      const c = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()), r = 16 / 2 ** map.getZoom(), o = new Float32Array(16);
+      const cast = shadows() && frame;
+      const c = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()), r = 90 / 2 ** map.getZoom(), o = new Float32Array(16);
       for (let i = 0; i < 4; i++) { o[i] = m[i] * r; o[4 + i] = m[4 + i] * r; o[8 + i] = m[8 + i]; o[12 + i] = m[i] * c.x + m[4 + i] * c.y + m[12 + i]; }
-      gl.useProgram(ground.p); gl.uniformMatrix4fv(ground.at.u_matrix, false, o);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, frame.t); gl.uniform1i(ground.at.u_shade, 0);
-      gl.uniform2f(ground.at.u_size, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.uniform1f(ground.at.u_dark, 0.42 * Math.min(1, (map.getZoom() - 14.3) * 2));
-      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-      gl.bindVertexArray(plane.vao); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.bindVertexArray(null);
-      gl.depthMask(true);
+      gl.useProgram(ground.p); gl.uniformMatrix4fv(ground.at.u_matrix, false, o); Light.uniforms(gl, ground.at);
+      const here = Light.place([c.x, c.y]); gl.uniform3f(ground.at.u_tile, here[0], here[1], Light.N * r);
+      gl.activeTexture(gl.TEXTURE0); if (cast) gl.bindTexture(gl.TEXTURE_2D, frame.t); gl.uniform1i(ground.at.u_shade, 0);
+      gl.uniform2f(ground.at.u_size, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.uniform1f(ground.at.u_dark, cast ? Light.state().dark * Math.min(1, (map.getZoom() - 14.3) * 2) : 0); gl.uniform1f(ground.at.u_add, 0);
+      // First darken the ground by the time of day and the shadows, then add the city's own light.
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ZERO, gl.SRC_COLOR, gl.ZERO, gl.ONE); gl.depthMask(false);
+      gl.bindVertexArray(plane.vao); gl.drawArrays(gl.TRIANGLES, 0, 6);
+      if (Light.state().lamps > 0) { gl.blendFunc(gl.ONE, gl.ONE); gl.uniform1f(ground.at.u_add, 1); gl.drawArrays(gl.TRIANGLES, 0, 6); }
+      gl.bindVertexArray(null); gl.depthMask(true);
+      Light.lamps(gl, m);
     },
   };
   const FRONT = () => gl.CW;
@@ -348,7 +367,7 @@ const City = (() => {
       else if (l.type === 'line' && /^(road|bridge)_/.test(id) && !/rail|path/.test(id)) set(id, 'line-color', /casing/.test(id) ? '#c4c0b7' : /motorway|trunk|primary/.test(id) ? '#96979a' : /secondary|link/.test(id) ? '#9fa0a2' : '#a9a9aa');
       else if (id === 'osm-buildings') set(id, 'fill-extrusion-color', '#cfc6b8');
     }
-    map.setSky({'sky-color': '#8fb8dc', 'horizon-color': '#dfe9ef', 'fog-color': '#dfe9ef', 'sky-horizon-blend': 0.7});
+    Light.apply(true);
   }
 
   // ---- Used by the rest of the app ----
@@ -385,6 +404,7 @@ const City = (() => {
     on = yes;
     map.setLayoutProperty('dbt', 'visibility', on ? 'none' : 'visible'); map.setPaintProperty('cut', 'fill-extrusion-opacity', on ? 0 : 1);
     base(on); if (on) cuts();
+    Light.bar();
     map.triggerRepaint();
   }
 

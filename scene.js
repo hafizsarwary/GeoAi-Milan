@@ -223,7 +223,7 @@ const Scene = (() => {
     out vec3 v_colour; out float v_shade; out vec4 v_info; flat out vec2 v_kind;
     void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_colour = a_colour; v_shade = a_shade; v_info = a_info; v_kind = a_kind; }`;
   const FRAGMENT = `#version 300 es
-    precision highp float;
+    precision highp float; ${Light.GLSL}
     uniform float u_selected; in vec3 v_colour; in float v_shade; in vec4 v_info; flat in vec2 v_kind; out vec4 colour;
     // Share of a pixel between a and b on a repeating axis, smooth at any distance.
     float band(float x, float a, float b, float px) {
@@ -234,7 +234,7 @@ const Scene = (() => {
     float span(float x, float a, float b, float px) { float w = max(px, 1e-4) * 0.75; return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
-      vec3 c = v_colour; float u = v_info.x, v = v_info.y, len = v_info.z, high = v_info.w, pu = fwidth(v_info.x), pv = fwidth(v_info.y);
+      vec3 c = v_colour, glow = vec3(0.0); float u = v_info.x, v = v_info.y, len = v_info.z, high = v_info.w, pu = fwidth(v_info.x), pv = fwidth(v_info.y);
       if (v_kind.x > 0.5 && v_kind.x < 2.5) {
         float storey = v_kind.y, bays = max(1.0, floor((len - 0.8) / 3.0)), bay = (len - 0.8) / bays;
         float x = (u - 0.4) / bay, y = v / storey, px = pu / bay, py = pv / storey;
@@ -245,6 +245,7 @@ const Scene = (() => {
         vec3 pane = mix(vec3(0.17, 0.24, 0.31), vec3(0.45, 0.56, 0.64), sharp * 0.55 * hash(floor(vec2(x, y))) + 0.12);
         c *= 1.0 - 0.13 * band(y, 0.0, 0.07, py) * step(v, high);
         c = mix(c, pane, glass);
+        float open = mix(u_awake.x, u_awake.z, ground); glow = glass * mix(open, step(hash(floor(vec2(x, y)) + 3.0), open), sharp) * vec3(1.0, 0.84, 0.58);
         if (v_kind.x > 1.5 && len > 5.0) {
           float d = abs(u - len * 0.5), e = max(pu, 1e-4);
           c = mix(c, vec3(0.93), (1.0 - smoothstep(1.7 - e, 1.7 + e, d)) * (1.0 - smoothstep(2.75, 2.75 + pv, v)));
@@ -265,7 +266,9 @@ const Scene = (() => {
         }
       }
       c = mix(c, vec3(0.70, 0.17, 0.17), 0.55 * u_selected);
-      colour = vec4(c * v_shade, 1.0);
+      c = c * v_shade * u_tint;
+      if (v_kind.x > 0.5) c += v_colour * vec3(1.0, 0.84, 0.58) * 0.4 * exp(-v / 5.0) * u_awake.w;
+      colour = vec4(c + glow * u_awake.w, 1.0);
     }`;
 
   function compile() {
@@ -275,6 +278,7 @@ const Scene = (() => {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     at = {matrix: gl.getUniformLocation(program, 'u_matrix'), selected: gl.getUniformLocation(program, 'u_selected')};
+    for (const n of ['u_sun', 'u_tint', 'u_awake']) at[n] = gl.getUniformLocation(program, n);
   }
 
   function upload(part) {
@@ -297,7 +301,7 @@ const Scene = (() => {
     render(_, args) {
       if (!parts.size) return;
       const m = args.defaultProjectionData.mainMatrix;
-      gl.useProgram(program); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+      gl.useProgram(program); Light.uniforms(gl, City.on() ? at : {}); if (!City.on()) { gl.uniform3f(at.u_tint, 1, 1, 1); gl.uniform4f(at.u_awake, 0, 0, 0, 0); } gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
       for (const [id, p] of parts) {
         // Move to the object and scale metres to map units, in double precision.
         const [x, y] = p.origin, s = p.scale, t = new Float32Array(16);

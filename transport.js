@@ -13,8 +13,8 @@ const Transport = (() => {
   // vehicle would have to drive faster than PACE (metres a second, on average).
   const WAIT = {Metro: 25, Tram: 20, Bus: 15, Night: 15}, PACE = {Metro: 14, Tram: 8.5, Bus: 9, Night: 10}, RAMP = 12;
   const DAY = 86400, el = id => document.getElementById(id);
-  let map, gl, program, vao, cars, at, flat, d = null, on = false, loading = false;
-  let clock = 0, playing = false, speed = 10, last = 0, shown = new Set(Object.keys(KINDS)), picked = null, follow = false, live = [];
+  let map, gl, program, vao, cars, at, flat, spots, halo, d = null, on = false, loading = false;
+  let clock = 0, shown = new Set(Object.keys(KINDS)), picked = null, follow = false, live = [];
 
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const colourOf = r => LINES[r[0]] || KINDS[r[1]].colour;
@@ -127,7 +127,7 @@ const Transport = (() => {
 
   // ---- Drawing: every car is one rounded body, drawn many times ----
   const VERTEX = `#version 300 es
-    uniform mat4 u_matrix; uniform float u_flat; in vec3 a_box; in vec3 a_normal; in vec4 a_place; in vec4 a_size; in vec4 a_colour; in vec4 a_look;
+    uniform mat4 u_matrix; uniform float u_flat; in vec3 a_box; in vec3 a_normal; in vec4 a_place; in vec4 a_size; in vec4 a_colour; in vec4 a_look; uniform vec3 u_sun; uniform vec2 u_cast;
     out vec3 v_box; out vec3 v_normal; out float v_light; flat out vec4 v_colour; flat out vec4 v_look; flat out vec3 v_size;
     void main() {
       float c = cos(a_place.w), s = sin(a_place.w);
@@ -136,18 +136,18 @@ const Transport = (() => {
       if (a_box.x > 0.49) p.x -= a_look.y * a_box.z * a_size.z * 0.30;
       if (a_box.x < -0.49) p.x += a_look.z * a_box.z * a_size.z * 0.22;
       vec2 at = a_place.xy + vec2(p.x * c - p.y * s, p.x * s + p.y * c);
-      at += u_flat * vec2(0.5, -0.66) * p.z;                  // the shadow, flat on the street
+      at += u_flat * u_cast * p.z;                  // the shadow, flat on the street
       gl_Position = u_matrix * vec4(at, mix(a_place.z + p.z, 0.05, u_flat), 1.0);
       vec3 n = vec3(a_normal.x * c - a_normal.y * s, a_normal.x * s + a_normal.y * c, a_normal.z);
-      v_light = 0.70 + 0.36 * max(0.0, dot(n, vec3(-0.45, 0.6, 0.66)));
+      v_light = 0.70 + 0.36 * max(0.0, dot(n, u_sun));
       v_box = a_box; v_normal = a_normal; v_colour = a_colour; v_look = a_look; v_size = vec3(a_size.xy, a_size.w);
     }`;
   const FRAGMENT = `#version 300 es
-    precision highp float; uniform float u_flat; in vec3 v_box; in vec3 v_normal; in float v_light; flat in vec4 v_colour; flat in vec4 v_look; flat in vec3 v_size; out vec4 colour;
+    precision highp float; uniform float u_flat; uniform float u_dark; uniform vec3 u_tint; uniform vec4 u_awake; in vec3 v_box; in vec3 v_normal; in float v_light; flat in vec4 v_colour; flat in vec4 v_look; flat in vec3 v_size; out vec4 colour;
     float span(float x, float a, float b) { float w = max(fwidth(x), 1e-4) * 0.8; return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
     void main() {
-      if (u_flat > 0.5) { colour = vec4(0.05, 0.07, 0.13, 1.0) * 0.34; return; }
-      vec3 paint = v_colour.rgb, glass = vec3(0.10, 0.13, 0.17), c = paint; float z = v_box.z, kind = v_look.x, light = v_light;
+      if (u_flat > 0.5) { colour = vec4(0.05, 0.07, 0.13, 1.0) * u_dark; return; }
+      vec3 paint = v_colour.rgb, glass = vec3(0.10, 0.13, 0.17), c = paint, glow = vec3(0.0); float z = v_box.z, kind = v_look.x, light = v_light, night = u_awake.w;
       if (kind > 2.5) { c = vec3(0.17, 0.18, 0.20) * (0.8 + 0.4 * step(0.5, fract(v_box.x * 5.0))); }      // the joint between two cars
       else if (v_normal.z > 0.9) {                            // roof, with its machines
         c = mix(paint, vec3(0.98), 0.86);
@@ -159,22 +159,33 @@ const Transport = (() => {
         else {
           c = mix(c, glass, span(z, 0.42, 0.86) * span(v_box.y, -0.40, 0.40));
           float lamp = 1.0 - smoothstep(0.045, 0.065, length(vec2((abs(v_box.y) - 0.33) * 0.8, z - 0.27)));
-          c = mix(c, v_normal.x > 0.0 ? vec3(1.0, 0.97, 0.82) : vec3(0.85, 0.10, 0.08), lamp); light = mix(light, 1.0, lamp);
+          vec3 bulb = v_normal.x > 0.0 ? vec3(1.0, 0.97, 0.82) : vec3(0.95, 0.10, 0.08);
+          c = mix(c, bulb, lamp); light = mix(light, 1.0, lamp); glow = bulb * lamp + vec3(1.0, 0.86, 0.60) * 0.35 * span(z, 0.42, 0.86) * span(v_box.y, -0.40, 0.40);
         }
       } else {                                                // sides: skirt, stripe, windows, doors
         float cars = v_look.w, m = v_box.x * cars, near = 1.0 - smoothstep(0.15, 0.6, fwidth(m));
         c = mix(c, vec3(0.97), span(z, 0.34, 0.40));
         float post = near * (1.0 - smoothstep(0.05, 0.08, abs(fract(m / 1.5) - 0.5) * 1.5)), windows = span(z, 0.45, 0.82) * span(v_box.x, -0.46, 0.46);
-        c = mix(c, mix(glass, paint, post), windows);
+        c = mix(c, mix(glass, paint, post), windows); glow = vec3(1.0, 0.90, 0.68) * windows * (1.0 - post);
         float doors = kind < 0.5 ? 4.4 : kind < 1.5 ? 3.5 : 5.2, q = abs(fract(m / doors) - 0.5) * doors, door = near * (1.0 - smoothstep(0.62, 0.68, q)) * span(z, 0.13, 0.86) * span(v_box.x, -0.45, 0.45);
         vec3 leaf = mix(mix(paint, vec3(1.0), 0.72), glass, span(z, 0.40, 0.80) * smoothstep(0.08, 0.12, q));
-        c = mix(c, leaf, door);
+        c = mix(c, leaf, door); glow = mix(glow, vec3(1.0, 0.90, 0.68) * span(z, 0.40, 0.80) * smoothstep(0.08, 0.12, q), door);
         c = mix(c, vec3(0.16), 1.0 - smoothstep(0.13, 0.16, z));
         if (kind > 1.5) { float wheel = length(vec2(abs(m) - cars * 0.29, (z - 0.13) * 3.2)); c = mix(c, wheel < 0.22 ? vec3(0.62) : vec3(0.08), near * (1.0 - smoothstep(0.46, 0.52, wheel))); }
       }
       if (v_size.z > 0.5) c = mix(c, vec3(1.0), 0.32);        // the chosen one
-      colour = vec4(c * light, 1.0);
+      colour = vec4(c * light * max(u_tint, vec3(0.24)) + glow * night, 1.0);
     }`;
+  // Light around a vehicle and in front of it, added to the street at night.
+  const HALO = [`#version 300 es
+    layout(location=0) in vec2 a_at; layout(location=1) in vec4 a_place; layout(location=2) in vec4 a_size; layout(location=3) in vec4 a_tone; uniform mat4 u_matrix; out vec2 v_at; flat out vec4 v_tone;
+    void main() { float c = cos(a_place.w), s = sin(a_place.w); vec2 p = a_at * a_size.xy; v_at = a_at; v_tone = a_tone; gl_Position = u_matrix * vec4(a_place.x + p.x * c - p.y * s, a_place.y + p.x * s + p.y * c, a_place.z, 1.0); }`,
+    `#version 300 es
+    precision highp float; uniform vec4 u_awake; in vec2 v_at; flat in vec4 v_tone; out vec4 colour;
+    void main() {
+      float r = dot(v_at, v_at), light = v_tone.a < 0.5 ? exp(-r * 4.5) * 0.55 + exp(-r * 55.0) * 0.8 : exp(-v_at.y * v_at.y / (0.02 + 0.16 * (v_at.x + 1.0))) * smoothstep(-1.0, -0.86, v_at.x) * pow(max(0.0, 0.5 - 0.5 * v_at.x), 1.3) * 0.8;
+      colour = vec4(v_tone.rgb * light * (1.0 - smoothstep(0.8, 1.0, v_tone.a < 0.5 ? r : v_at.x)) * u_awake.w, 0.0);
+    }`];
 
   function box() {                        // a car from -0.5 to 0.5, with rounded edges
     const side = [[-0.45, 0.07], [-0.5, 0.16], [-0.5, 0.80], [-0.43, 0.95], [-0.27, 1], [0.27, 1], [0.43, 0.95], [0.5, 0.80], [0.5, 0.16], [0.45, 0.07]], out = [];
@@ -197,6 +208,13 @@ const Transport = (() => {
       program = gl.createProgram();
       gl.attachShader(program, make(gl.VERTEX_SHADER, VERTEX)); gl.attachShader(program, make(gl.FRAGMENT_SHADER, FRAGMENT)); gl.linkProgram(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+      spots = {}; for (const n of ['u_sun', 'u_tint', 'u_awake', 'u_cast', 'u_dark']) spots[n] = gl.getUniformLocation(program, n);
+      halo = {p: gl.createProgram()}; gl.attachShader(halo.p, make(gl.VERTEX_SHADER, HALO[0])); gl.attachShader(halo.p, make(gl.FRAGMENT_SHADER, HALO[1])); gl.linkProgram(halo.p);
+      if (!gl.getProgramParameter(halo.p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(halo.p));
+      halo.matrix = gl.getUniformLocation(halo.p, 'u_matrix'); halo.u_awake = gl.getUniformLocation(halo.p, 'u_awake');
+      halo.vao = gl.createVertexArray(); halo.list = gl.createBuffer(); gl.bindVertexArray(halo.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, halo.list); [1, 2, 3].forEach(i => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 48, 16 * (i - 1)); gl.vertexAttribDivisor(i, 1); });
       at = gl.getUniformLocation(program, 'u_matrix'); flat = gl.getUniformLocation(program, 'u_flat');
       vao = gl.createVertexArray(); gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); const body = box(); corners = body.length / 6; gl.bufferData(gl.ARRAY_BUFFER, body, gl.STATIC_DRAW);
@@ -213,7 +231,7 @@ const Transport = (() => {
       const pixel = 40075016.7 * Math.cos(c.lat * Math.PI / 180) / (512 * 2 ** map.getZoom()), zoom = map.getZoom();
       // A vehicle is at least as wide as its line on the screen, so it stands out; its length grows less.
       const onLine = (w0, w1) => pixel * (w0 + (w1 - w0) * Math.max(0, Math.min(1, (1.4 ** (zoom - 11) - 1) / (1.4 ** 7 - 1)))), least = {Metro: onLine(4.6, 13), Tram: onLine(3.4, 10.5), Bus: onLine(2.8, 7), Night: onLine(2.8, 7)};
-      const street = [], under = [];
+      const street = [], under = [], glows = [], deep = [], sky = City.on() ? Light.state() : null, night = sky ? sky.lamps : 0;
       live = running(clock);
       for (const v of live) {
         const k = KINDS[v.route[1]], p = d.paths[v.trip.path], metro = v.route[1] === 'Metro', list = metro ? under : street, col = rgb(colourOf(v.route));
@@ -225,11 +243,26 @@ const Transport = (() => {
           list.push(x, y, 0.1, turn, long * (many > 1 ? 0.95 : 1), wide, high, hot, ...col, 1, type, i ? 0 : 1, i === many - 1 ? 1 : 0, k.car);
           if (i) { const j = point(p, v.go - i * long); list.push(j[0] - cx, j[1] - cy, 0.1, j[2], long * 0.12, wide * 0.8, high * 0.92, 0, ...col, 1, 3, 0, 0, 1); }
           if (!i) { v.x = x + cx; v.y = y + cy; }
+          if (night > 0 && !i) {          // headlights
+            const f = point(p, v.go), reach = Math.max(11, wide * 3.2);
+            (metro ? deep : glows).push(f[0] - cx + Math.cos(turn) * reach, f[1] - cy + Math.sin(turn) * reach, 0.2, turn, reach, reach * 0.42, 0, 0, 1, 0.94, 0.76, 1);
+          }
+          if (night > 0 && (i === many >> 1 || many === 1)) { const r = Math.max(long * many * 0.5, pixel * 15); (metro ? deep : glows).push(x, y, 0.15, turn, r + wide, Math.max(wide * 2.6, pixel * 13), 0, 0, ...col.map(q => 0.25 + 0.75 * q), 0); }
         }
       }
       const m = args.defaultProjectionData.mainMatrix, s = d.unit, t = new Float32Array(16);
       for (let i = 0; i < 4; i++) { t[i] = m[i] * s; t[4 + i] = m[4 + i] * s; t[8 + i] = m[8 + i] * s; t[12 + i] = m[i] * mid.x + m[4 + i] * mid.y + m[12 + i]; }
-      gl.useProgram(program); gl.uniformMatrix4fv(at, false, t); gl.bindVertexArray(vao); gl.disable(gl.CULL_FACE);
+      const shine = (list, front) => {
+        if (!list.length) return;
+        gl.useProgram(halo.p); gl.uniformMatrix4fv(halo.matrix, false, t); gl.uniform4fv(halo.u_awake, sky.awake); gl.bindVertexArray(halo.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, halo.list); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.DYNAMIC_DRAW);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); if (front) gl.depthRange(0, 0.02);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, list.length / 12);
+        gl.depthRange(0, 1); gl.depthMask(true); gl.disable(gl.BLEND);
+      };
+      gl.disable(gl.CULL_FACE); shine(glows); shine(deep, true);
+      gl.useProgram(program); gl.uniformMatrix4fv(at, false, t); gl.bindVertexArray(vao);
+      gl.uniform3fv(spots.u_sun, sky ? sky.dir : [-0.45, 0.6, 0.66]); gl.uniform3fv(spots.u_tint, sky ? sky.tint : [1, 1, 1]); gl.uniform4fv(spots.u_awake, sky ? sky.awake : [0, 0, 0, 0]); gl.uniform2fv(spots.u_cast, sky ? sky.shadow : [0.5, -0.66]); gl.uniform1f(spots.u_dark, sky ? 0.34 * sky.day : 0.34);
       const fill = list => { gl.bindBuffer(gl.ARRAY_BUFFER, cars); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.DYNAMIC_DRAW); };
       const paint = (list, shadow) => { gl.uniform1f(flat, shadow); gl.drawArraysInstanced(gl.TRIANGLES, 0, corners, list.length / 16); };
       if (street.length) {
@@ -333,32 +366,50 @@ const Transport = (() => {
     return false;
   }
 
-  // ---- Clock ----
+  // ---- The clock (see light.js) moves everything ----
+  // When does each kind run? The longest pause of the day, longer than 30 minutes.
+  function hours() {
+    for (const k of Object.keys(KINDS)) {
+      const list = d.trips.filter(t => t.path >= 0 && d.patterns[t.pattern].route[1] === k).map(t => [t.start, t.end]).sort((a, b) => a[0] - b[0]);
+      const busy = new Uint8Array(1440);
+      for (const [a, b] of list) for (let m = Math.max(0, Math.floor(a / 60)); m <= Math.min(1439, Math.floor((b - 1) / 60)); m++) busy[m] = 1;
+      let best = 0, from = -1;
+      for (let i = 0, run = 0; i < 2880; i++) { run = busy[i % 1440] ? 0 : run + 1; if (run > best && run < 1440) { best = run; from = i - run + 1; } }
+      KINDS[k].open = best > 30 ? {last: from % 1440, first: (from + best) % 1440} : null;
+    }
+  }
+  const at2 = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
   function label() {
-    el('tclock').textContent = time(clock);
-    if (document.activeElement !== el('tslide') || playing) el('tslide').value = Math.floor(clock / 60);
-    el('tslide').setAttribute('aria-valuetext', time(clock));
+    const count = {};
+    for (const t of all) count[t] = (count[t] || 0) + 1;
+    for (const [k, v] of Object.entries(KINDS)) {
+      const e = document.querySelector('#tkinds input[value=' + k + ']').parentNode.querySelector('span'), n = count[k] || 0, m = Math.floor(clock / 60);
+      const soon = v.open && n && (v.open.last - m + 1440) % 1440 <= 180;
+      e.textContent = n ? n.toLocaleString('en') + (soon ? ', until ' + at2(v.open.last) : '') : v.open ? 'from ' + at2(v.open.first) : '0';
+      e.parentNode.classList.toggle('closed', !n);
+    }
     el('tcount').textContent = live.length.toLocaleString('en') + ' running';
     if (picked && Math.floor(clock / 5) !== minute) { minute = Math.floor(clock / 5); if (!box2.contains(document.activeElement)) describe(); }
   }
+  let all = [];
+  function count() {                      // also the kinds that are switched off
+    const out = [], end = from(clock + 1);
+    for (let i = from(clock - d.longest); i < end; i++) { const t = d.trips[i]; if (t.path >= 0 && clock < t.end) out.push(d.patterns[t.pattern].route[1]); }
+    return out;
+  }
 
-  function tick(now) {
-    if (!on) return;
-    requestAnimationFrame(tick);
-    const gone = now - last;
-    if (gone < 32) return;                // about 30 pictures a second is enough
-    last = now;
-    if (!playing || document.hidden) return;
-    clock = (clock + Math.min(gone, 200) / 1000 * speed) % DAY;
-    if (follow && picked && !map.isMoving()) {
+  function moved(s, still) {
+    clock = s;
+    if (!on || !d) return;
+    live = running(clock); all = count();
+    if (follow && picked && !still && !map.isMoving()) {
       const t = picked.trip;
       if (clock >= t.end || clock < t.start) { follow = false; describe(); }
       else { const q = point(d.paths[t.path], where(t, clock).go), c = new maplibregl.MercatorCoordinate(d.origin.x + q[0] * d.unit, d.origin.y + q[1] * d.unit, 0); map.jumpTo({center: c.toLngLat()}); }
     }
-    map.triggerRepaint(); label();
+    label(); if (still && picked) describe();
   }
-
-  function play(yes) { playing = yes; el('tplay').textContent = yes ? 'Pause' : 'Play'; }
 
   async function toggle(say) {
     if (loading) return;
@@ -366,30 +417,25 @@ const Transport = (() => {
       loading = true; el('transport').textContent = 'Loading…';
       try {
         await prepare();
-        const now = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'}).format(new Date()).split(':').map(Number);
-        clock = now[0] * 3600 + now[1] * 60 + now[2];
+        hours();
         addMap(toggle.label);
       } catch (e) { console.error(e); say('The transport data did not load. Check the connection and try again.', true); return; }
       finally { loading = false; el('transport').textContent = 'Transport'; }
     }
     on = !on;
     el('transport').setAttribute('aria-pressed', on);
-    el('timebar').hidden = !on;
-    document.body.classList.toggle('timed', on);
     drop(); layers();
-    if (on) { play(!matchMedia('(prefers-reduced-motion: reduce)').matches); live = running(clock); label(); requestAnimationFrame(tick); }
+    if (on) { if (Light.speed() > 60) Light.pace(10); clock = Light.clock(); live = running(clock); all = count(); label(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) Light.play(true); }
+    Light.bar();
   }
 
   function start(m, before, say, cleared) {
     map = m; toggle.label = before;
     el('transport').disabled = false;
     el('transport').onclick = async () => { cleared(); await toggle(say); };
-    el('tplay').onclick = () => play(!playing);
-    el('tslide').oninput = e => { clock = +e.target.value * 60; live = running(clock); map.triggerRepaint(); label(); if (picked) describe(); };
-    el('tspeed').onchange = e => { speed = +e.target.value; };
     document.querySelectorAll('#tkinds input').forEach(i => { i.onchange = () => { if (i.checked) shown.add(i.value); else shown.delete(i.value); live = running(clock); layers(); label(); }; });
     map.on('dragstart', () => { if (follow) { follow = false; describe(); } });
   }
 
-  return {start, click, drop, near, test: {at: s => { clock = s; live = running(s); map.triggerRepaint(); label(); }, play, live: () => live, data: () => d, where, point}};
+  return {start, click, drop, near, moved, on: () => on, test: {at: s => Light.go(s, true), play: yes => Light.play(yes), live: () => live, data: () => d, where, point}};
 })();

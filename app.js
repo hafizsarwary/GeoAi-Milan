@@ -134,7 +134,7 @@ class Sources {
   onAdd() {
     const box = this.box = document.createElement('details');
     box.className = 'maplibregl-ctrl sources';
-    box.innerHTML = '<summary>© OpenStreetMap, sources</summary><p>Map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p><p>' + CREDIT + '</p><p>Timetable: <a href="https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs" target="_blank" rel="noopener">AMAT / ATM, Comune di Milano</a>, adapted</p>';
+    box.innerHTML = '<summary>© OpenStreetMap, sources</summary><p>Map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p><p>' + CREDIT + '</p><p>Timetable: <a href="https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs" target="_blank" rel="noopener">AMAT / ATM, Comune di Milano</a>, adapted</p><p>Night lights: <a href="https://www.earthdata.nasa.gov/data/projects/black-marble" target="_blank" rel="noopener">NASA Black Marble</a> 2016, via NASA GIBS</p>';
     return box;
   }
   onRemove() { this.box.remove(); }
@@ -192,6 +192,7 @@ async function start() {
     Search.start(map);
     City.start(map, cityTile, before);
     Transport.start(map, before, say, () => show(null));
+    Light.start(map);
     Create.start(map, before);
     Design.start();
     Around.start(map, cityTile, before);

@@ -3,7 +3,7 @@
    Leaves, trunk and the exact shape are drawn by the shader. */
 'use strict';
 const Trees = (() => {
-  const Z = 15, N = 2 ** Z, STRIDE = 16, SUN = [-0.45, 0.6, 0.66], TALL = 9;      // y points south
+  const Z = 15, N = 2 ** Z, STRIDE = 16, TALL = 9;      // y points south
   let map, gl, program, shade, picker, meshes, on = false, meta = null, ready = false, selected = -1, shapes = [];
   const tiles = new Map(), waiting = {};
   window.treePack = (name, text) => waiting[name] && waiting[name](text);
@@ -103,7 +103,7 @@ const Trees = (() => {
     }`;
   const FRAGMENT = `#version 300 es
     precision highp float;
-    uniform vec3 u_eye; in vec3 v_normal; in vec3 v_leaf; in float v_up; flat in vec4 v_kind; flat in float v_id; flat in float v_hot; out vec4 colour;
+    ${Light.GLSL} uniform vec3 u_eye; in vec3 v_normal; in vec3 v_leaf; in float v_up; flat in vec4 v_kind; flat in float v_id; flat in float v_hot; out vec4 colour;
     float hash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
     float noise(vec3 p) {
       vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -111,7 +111,7 @@ const Trees = (() => {
                  mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
     }
     void main() {
-      vec3 n = normalize(v_normal), c; float light = 0.62 + 0.42 * max(0.0, dot(n, vec3(${SUN}))) + 0.10 * n.z;
+      vec3 n = normalize(v_normal), c; float light = 0.62 + 0.42 * max(0.0, dot(n, u_sun)) + 0.10 * n.z;
       if (v_up < 0.0) c = vec3(.38, .32, .26);
       else {
         float fine = 1.0 - smoothstep(0.12, 0.5, fwidth(v_leaf.x) + fwidth(v_leaf.y)), leaves = mix(0.5, noise(v_leaf * 3.1), fine), clumps = noise(v_leaf * 1.1);
@@ -122,7 +122,8 @@ const Trees = (() => {
         c *= 0.50 + 0.55 * clumps + 0.45 * leaves;
         light *= mix(0.62, 1.05, smoothstep(0.0, 0.8, v_up));
       }
-      colour = vec4(mix(c * light, vec3(.78, .20, .20), 0.6 * v_hot), 1.0);
+      c = c * light * u_tint + c * vec3(1.0, .84, .58) * 0.30 * u_awake.w * (1.0 - smoothstep(-0.2, 0.7, v_up));      // lamps light it from below
+      colour = vec4(mix(c, vec3(.78, .20, .20), 0.6 * v_hot), 1.0);
     }`;
   const SHADE = '#version 300 es\nprecision highp float; out vec4 colour; void main() { colour = vec4(1.0); }';
   // Alpha 0.5 tells a tree from a building when the visitor clicks.
@@ -172,7 +173,7 @@ const Trees = (() => {
 
   function paint(p, shift, level) {
     if (!ready || !list.length) return;
-    gl.useProgram(p.p); gl.uniform2fv(p.at.u_shift, shift);
+    gl.useProgram(p.p); gl.uniform2fv(p.at.u_shift, shift); Light.uniforms(gl, p.at);
     if (p.at.u_selected) gl.uniform1f(p.at.u_selected, selected);
     for (const {t, q, cells, eye} of list) {
       gl.uniformMatrix4fv(p.at.u_matrix, false, q); gl.uniform1f(p.at.u_unit, t.unit / 65536);

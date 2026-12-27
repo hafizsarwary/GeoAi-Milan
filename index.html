@@ -138,21 +138,22 @@
   </ul>
   <section id="info" aria-live="polite"><p>Click a building to see its measurements.</p></section>
 </main>
-<section id="timebar" aria-label="Public transport" hidden>
+<section id="timebar" aria-label="Time of day" hidden>
   <div class="row">
-    <button id="tplay">Pause</button>
-    <strong id="tclock">00:00</strong>
-    <input id="tslide" type="range" min="0" max="1439" step="1" aria-label="Time of day">
-    <select id="tspeed" aria-label="Speed"><option value="1">Real speed</option><option value="10" selected>10 × faster</option><option value="60">60 × faster</option></select>
+    <button id="tplay">Play</button>
+    <strong id="tclock">12:00</strong>
+    <input id="tslide" type="range" min="0" max="1439" step="1" aria-label="Time of day in Milan">
+    <button id="tnow">Now</button>
+    <select id="tspeed" aria-label="Speed"><option value="1">Real speed</option><option value="10" selected>10 × faster</option><option value="60">60 × faster</option><option value="600">600 × faster</option></select>
   </div>
+  <p id="tsky"></p>
   <div class="row" id="tkinds">
-    <label><input type="checkbox" value="Metro" checked> <i style="background:#c0392b"></i>Metro</label>
-    <label><input type="checkbox" value="Tram" checked> <i style="background:#e8590c"></i>Trams</label>
-    <label><input type="checkbox" value="Bus" checked> <i style="background:#0b7285"></i>Buses</label>
-    <label><input type="checkbox" value="Night" checked> <i style="background:#6741d9"></i>Night buses</label>
-    <span id="tcount"></span>
+    <label><input type="checkbox" value="Metro" checked> <i style="background:#c0392b"></i>Metro <span></span></label>
+    <label><input type="checkbox" value="Tram" checked> <i style="background:#e8590c"></i>Trams <span></span></label>
+    <label><input type="checkbox" value="Bus" checked> <i style="background:#0b7285"></i>Buses <span></span></label>
+    <label><input type="checkbox" value="Night" checked> <i style="background:#6741d9"></i>Night buses <span></span></label>
   </div>
-  <p>Timetable of Wednesday 9 December 2026, not live traffic</p>
+  <p id="tnote"><span id="tcount"></span>. Timetable of Wednesday 9 December 2026, not live traffic</p>
 </section>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="data/coverage.js"></script>
@@ -163,6 +164,7 @@
 <script src="data/scale.js"></script>
 <script src="around.js"></script>
 <script src="vendor/city-worker.js"></script>
+<script src="light.js"></script>
 <script src="trees.js"></script>
 <script src="city.js"></script>
 <script src="scene.js"></script>
