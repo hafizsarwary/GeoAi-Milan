@@ -7,7 +7,7 @@ const Scene = (() => {
   const SUN = [-0.45, -0.6, 0.66];        // from the south-west
   const PLAIN = 0, WALL = 1, FRONT = 2, CLAD = 3, DOCK = 4;
   const STRIDE = 13;
-  let map, gl, program, at, selected = null, parts = new Map();
+  let map, gl, program, at, shadow, cast, selected = null, parts = new Map();
 
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -220,10 +220,11 @@ const Scene = (() => {
   // ---- Shader ----
   const VERTEX = `#version 300 es
     uniform mat4 u_matrix; in vec3 a_pos; in vec3 a_colour; in float a_shade; in vec4 a_info; in vec2 a_kind;
-    out vec3 v_colour; out float v_shade; out vec4 v_info; flat out vec2 v_kind;
-    void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_colour = a_colour; v_shade = a_shade; v_info = a_info; v_kind = a_kind; }`;
+    out vec3 v_colour; out float v_shade; out vec4 v_info; flat out vec2 v_kind; out float v_z;
+    void main() { gl_Position = u_matrix * vec4(a_pos, 1.0); v_colour = a_colour; v_shade = a_shade; v_info = a_info; v_kind = a_kind; v_z = a_pos.z; }`;
   const FRAGMENT = `#version 300 es
     precision highp float; ${Light.GLSL}
+    uniform sampler2D u_shade; uniform vec2 u_size; uniform float u_dark; in float v_z;
     uniform float u_selected; in vec3 v_colour; in float v_shade; in vec4 v_info; flat in vec2 v_kind; out vec4 colour;
     // Share of a pixel between a and b on a repeating axis, smooth at any distance.
     float band(float x, float a, float b, float px) {
@@ -266,6 +267,7 @@ const Scene = (() => {
         }
       }
       c = mix(c, vec3(0.70, 0.17, 0.17), 0.55 * u_selected);
+      if (u_dark > 0.0 && v_z < 0.4 && v_kind.x < 0.5) c *= 1.0 - u_dark * texture(u_shade, gl_FragCoord.xy / u_size).r;      // grass and paths take the shadows
       c = c * v_shade * u_tint;
       if (v_kind.x > 0.5) c += v_colour * vec3(1.0, 0.84, 0.58) * 0.4 * exp(-v / 5.0) * u_awake.w;
       colour = vec4(c + glow * u_awake.w, 1.0);
@@ -278,7 +280,25 @@ const Scene = (() => {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     at = {matrix: gl.getUniformLocation(program, 'u_matrix'), selected: gl.getUniformLocation(program, 'u_selected')};
-    for (const n of ['u_sun', 'u_tint', 'u_awake']) at[n] = gl.getUniformLocation(program, n);
+    for (const n of ['u_sun', 'u_tint', 'u_awake', 'u_shade', 'u_size', 'u_dark']) at[n] = gl.getUniformLocation(program, n);
+    shadow = gl.createProgram();          // the same shapes, laid flat along the sunlight
+    gl.attachShader(shadow, make(gl.VERTEX_SHADER, '#version 300 es\nuniform mat4 u_matrix; uniform vec2 u_shift; in vec3 a_pos; out float v_z; void main() { v_z = a_pos.z; gl_Position = u_matrix * vec4(a_pos.xy + u_shift * a_pos.z, 0.0, 1.0); }'));
+    gl.attachShader(shadow, make(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; in float v_z; out vec4 colour; void main() { if (v_z < 0.4) discard; colour = vec4(1.0); }'));
+    gl.bindAttribLocation(shadow, gl.getAttribLocation(program, 'a_pos'), 'a_pos'); gl.linkProgram(shadow);
+    if (!gl.getProgramParameter(shadow, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(shadow));
+    cast = {matrix: gl.getUniformLocation(shadow, 'u_matrix'), shift: gl.getUniformLocation(shadow, 'u_shift')};
+  }
+
+  function placed(m, p) {                 // move to the object and scale metres to map units, in double precision
+    const [x, y] = p.origin, s = p.scale, t = new Float32Array(16);
+    for (let i = 0; i < 4; i++) { t[i] = m[i] * s; t[4 + i] = m[4 + i] * s; t[8 + i] = m[8 + i] * s; t[12 + i] = m[i] * x + m[4 + i] * y + m[12 + i]; }
+    return t;
+  }
+  function shade(m, shift) {
+    if (!parts.size || !shadow) return;
+    gl.useProgram(shadow); gl.uniform2fv(cast.shift, shift);
+    for (const p of parts.values()) { gl.uniformMatrix4fv(cast.matrix, false, placed(m, p)); gl.bindVertexArray(p.vao); gl.drawArrays(gl.TRIANGLES, 0, p.count); }
+    gl.bindVertexArray(null);
   }
 
   function upload(part) {
@@ -297,16 +317,15 @@ const Scene = (() => {
   const layer = {
     id: 'scene', type: 'custom', renderingMode: '3d',
     onAdd(_, context) { gl = context; compile(); parts.forEach(p => upload(p)); },
-    onRemove() { gl.deleteProgram(program); },
+    onRemove() { gl.deleteProgram(program); gl.deleteProgram(shadow); },
     render(_, args) {
       if (!parts.size) return;
       const m = args.defaultProjectionData.mainMatrix;
       gl.useProgram(program); Light.uniforms(gl, City.on() ? at : {}); if (!City.on()) { gl.uniform3f(at.u_tint, 1, 1, 1); gl.uniform4f(at.u_awake, 0, 0, 0, 0); } gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+      const cast = City.cast(); gl.uniform1i(at.u_shade, 0); gl.uniform1f(at.u_dark, cast ? cast.dark : 0);
+      if (cast) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cast.t); gl.uniform2f(at.u_size, gl.drawingBufferWidth, gl.drawingBufferHeight); }
       for (const [id, p] of parts) {
-        // Move to the object and scale metres to map units, in double precision.
-        const [x, y] = p.origin, s = p.scale, t = new Float32Array(16);
-        for (let i = 0; i < 4; i++) { t[i] = m[i] * s; t[4 + i] = m[4 + i] * s; t[8 + i] = m[8 + i] * s; t[12 + i] = m[i] * x + m[4 + i] * y + m[12 + i]; }
-        gl.uniformMatrix4fv(at.matrix, false, t);
+        gl.uniformMatrix4fv(at.matrix, false, placed(m, p));
         gl.uniform1f(at.selected, id === selected ? 1 : 0);
         gl.bindVertexArray(p.vao); gl.drawArrays(gl.TRIANGLES, 0, p.count);
       }
@@ -343,6 +362,6 @@ const Scene = (() => {
     map.triggerRepaint();
   }
 
-  return {draw: args => layer.render(gl, args), roofPlan, dockWall, doorsOn, update, select: id => { selected = id; map.triggerRepaint(); },
+  return {draw: args => layer.render(gl, args), shade, roofPlan, dockWall, doorsOn, update, select: id => { selected = id; map.triggerRepaint(); },
     start(m, before) { map = m; map.addLayer(layer, before); }, count: () => [...parts.values()].reduce((s, p) => s + p.count, 0)};
 })();

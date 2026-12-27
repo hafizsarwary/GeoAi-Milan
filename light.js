@@ -40,7 +40,7 @@ const Light = (() => {
     // Below the horizon there is no sun; a soft light from above keeps the shapes readable.
     const from = s.high > 0 ? s : {high: 60, turn: s.turn}, f = Math.cos(from.high * rad);
     const dir = [f * Math.sin(from.turn * rad), -f * Math.cos(from.turn * rad), Math.sin(from.high * rad)];      // y points south
-    const long = Math.min(3, flat / Math.max(0.05, Math.sin(Math.max(2, s.high) * rad)));
+    const long = 1 / Math.tan(Math.max(2, s.high) * rad);      // metres of shadow for each metre of height; the last 2 degrees fade out
     now = {s, dir, lamps, day, tint: table(TINT, s.high), awake: [...table(AWAKE, clock / 3600), lamps], shadow: [-Math.sin(s.turn * rad) * long, Math.cos(s.turn * rad) * long], dark: 0.36 * day};
     return now;
   }

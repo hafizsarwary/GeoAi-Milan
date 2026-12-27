@@ -193,6 +193,7 @@ async function start() {
     City.start(map, cityTile, before);
     Transport.start(map, before, say, () => show(null));
     Light.start(map);
+    Picture.start(map);
     Create.start(map, before);
     Design.start();
     Around.start(map, cityTile, before);

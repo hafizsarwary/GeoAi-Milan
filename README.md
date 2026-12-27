@@ -23,7 +23,12 @@ colours show heights. Phones start with the survey view, which is lighter.
   flats, glass offices, industrial, low shop, shed) from its size, height and
   distance from the Duomo, so single buildings can be wrong. Twelve landmarks are
   set by hand. See `pipeline/city_looks.py` and `city.js`.
-- Shadows fall on the ground only. From far away, small low parts are left out.
+- **Shadows:** direction and length are calculated from the surveyed heights and the
+  real sun of 9 December. Compared with a separate calculation (pvlib) around the
+  Duomo at seven hours, 98.8 to 99.9% of the ground is the same; the rest is almost
+  all at the edges. The ground is taken as flat. Shadows fall on the ground and on
+  created parks, not on walls and roofs, and their darkness is chosen by the app.
+- From far away, small low parts are left out.
 
 ## Trees
 **Trees** shows the trees managed by the city (list of 31 March 2026), in the
@@ -184,6 +189,19 @@ Estimated by the app:
 
 The bar appears with Realistic or Transport. Without Realistic the time changes the
 transport only. `light.js` holds all of this.
+
+## Realistic picture
+**Save this 3D view** downloads what you see. **Make the picture** sends the view,
+without labels and lines, to FLUX.2 klein 4B, an open image AI (Apache 2.0) that
+runs at Pollinations, an open-source service. The result can be compared with the
+3D view and downloaded with a note that it is an AI picture.
+- Every visitor signs in at Pollinations with their own account and pays from their
+  own balance. The app asks for a limit of $1, 7 days and this one model only.
+  There is no key in this code, and the sign-in is forgotten when the tab closes.
+- New accounts can earn a small free balance. It is not unlimited.
+- The AI can change details, so the picture is an impression, not a measurement.
+- It needs the website: signing in does not work from a double-clicked file.
+- See `picture.js` and `signin.html`.
 
 ## Publish free with GitHub Pages
 1. Create a public repository and upload everything in this folder.

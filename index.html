@@ -129,6 +129,16 @@
     <button id="transport" aria-pressed="false" disabled>Transport</button>
     <label><input type="checkbox" id="uncertain"> <span id="uncertainlabel">Highlight uncertain heights</span></label>
   </div>
+  <details id="picture">
+    <summary>Save or make a realistic picture</summary>
+    <div class="row"><button id="pictureview" type="button">Save this 3D view</button></div>
+    <p>An open image AI can turn the view into a realistic picture. You sign in at Pollinations with your own account. New accounts can earn a small free balance there, and a picture costs less than 1 cent of it.</p>
+    <label for="picturewish">Extra wishes (optional)</label>
+    <input id="picturewish" maxlength="600" placeholder="Rainy evening, people in the park">
+    <div class="row"><button id="picturesign" type="button">Sign in at Pollinations</button><button id="picturemake" type="button" hidden>Make the picture</button><button id="pictureout" type="button" hidden>Sign out</button></div>
+    <p id="picturehint" role="status"></p>
+    <p>Only the picture of the view and your wishes are sent. The sign-in stays in this tab.</p>
+  </details>
   <p id="realnote" hidden>Shapes and heights are surveyed. Colours, windows, shops and roof tiles are drawn by the app, not real.</p>
   <p id="treenote" hidden>Public trees stand in their real places, with their recorded size. Private gardens are not in the city list.</p>
   <ul id="legend">
@@ -138,6 +148,13 @@
   </ul>
   <section id="info" aria-live="polite"><p>Click a building to see its measurements.</p></section>
 </main>
+<dialog id="picturebox" aria-labelledby="picturetitle">
+  <h2 id="picturetitle">AI picture</h2>
+  <div id="pictureframe"><img id="picturenew" alt="Realistic picture made by AI from the 3D view"><img id="pictureold" alt="The 3D view"></div>
+  <label class="compare"><span>3D view</span><input id="pictureslide" type="range" min="0" max="100" value="50" aria-label="Compare the 3D view with the AI picture"><span>AI picture</span></label>
+  <p id="picturenote" role="status"></p>
+  <div class="row"><button id="picturesave" type="button">Download</button><button id="pictureagain" type="button">Make another</button><button id="pictureclose" type="button">Close</button></div>
+</dialog>
 <section id="timebar" aria-label="Time of day" hidden>
   <div class="row">
     <button id="tplay">Play</button>
@@ -173,6 +190,7 @@
 <script src="create.js"></script>
 <script src="design.js"></script>
 <script src="transport.js"></script>
+<script src="picture.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

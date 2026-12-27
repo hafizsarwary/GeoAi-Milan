@@ -128,6 +128,7 @@ const Site = (() => {
 
   function refresh() {
     const busy = mode === 'drawing', editing = mode === 'editing';
+    document.body.classList.toggle('drawing', busy || editing);
     el('newsite').hidden = busy || !!site;
     el('stopdraw').hidden = !busy;
     el('siteinfo').hidden = !site || busy;

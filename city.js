@@ -256,6 +256,20 @@ const City = (() => {
       }
       for (let i = 0; !found && i < 4; i++) { const q = tiles.get(name(z + 1, 2 * x + i % 2, 2 * y + (i >> 1))); if (q && q.ready) { q.used = used; list.push([q, [0, 0, q.extent, q.extent]]); } }
     }
+    sunward = [];                         // close up: buildings outside the view whose shadow reaches in
+    const near = map.coveringTiles ? list.filter(([t]) => t.z === 15) : [], d = Light.state().shadow;
+    if (Light.state().day > 0 && near.length === list.length && near.length < 7) {
+      const have = new Set(near.map(([t]) => name(t.z, t.x, t.y)));
+      for (const [t] of near) for (const [a, b] of [[-Math.sign(d[0]), 0], [0, -Math.sign(d[1])], [-Math.sign(d[0]), -Math.sign(d[1])]]) {
+        const k = name(15, t.x + a, t.y + b);
+        if (have.has(k)) continue;
+        have.add(k);
+        let q = tiles.get(k);
+        if (!q) { q = {z: 15, x: t.x + a, y: t.y + b}; tiles.set(k, q); }
+        q.used = used;
+        if (!q.ready || q.version !== q.want) wanted.push(q); else sunward.push([q, [0, 0, q.extent, q.extent]]);
+      }
+    }
     if (extra && extra.ready) list.push([extra, [-32768, -32768, 32768, 32768]]);
     const heavy = [...tiles.values()].reduce((s, t) => s + (t.vao ? t.bytes : 0), 0) > 160e6;
     if (tiles.size > KEEP || heavy) for (const [k, t] of [...tiles].sort((a, b) => a[1].used - b[1].used).slice(0, Math.max(tiles.size - KEEP, heavy ? 4 : 0))) if (t.used !== used) { free(t); tiles.delete(k); }
@@ -295,7 +309,8 @@ const City = (() => {
     gl.bindVertexArray(null);
   }
 
-  let now = [], ready = false, last = null, spot = null;
+  let now = [], sunward = [], ready = false, last = null, spot = null;
+  const strength = () => Light.state().dark * Math.min(1, (map.getZoom() - 14.3) * 2);
   const shadows = () => map.getZoom() >= 14.3 && Light.state().day > 0;
   const layer = {
     id: 'city', type: 'custom', renderingMode: '3d',
@@ -324,8 +339,8 @@ const City = (() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, frame.t, 0);
       gl.viewport(0, 0, w, h); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-      paint(shade, args.defaultProjectionData.mainMatrix, now, Light.state().shadow);
-      Trees.shade(Light.state().shadow);
+      paint(shade, args.defaultProjectionData.mainMatrix, [...now, ...sunward], Light.state().shadow);
+      Trees.shade(Light.state().shadow); Scene.shade(args.defaultProjectionData.mainMatrix, Light.state().shadow);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     },
     render(_, args) {
@@ -342,7 +357,7 @@ const City = (() => {
       gl.useProgram(ground.p); gl.uniformMatrix4fv(ground.at.u_matrix, false, o); Light.uniforms(gl, ground.at);
       const here = Light.place([c.x, c.y]); gl.uniform3f(ground.at.u_tile, here[0], here[1], Light.N * r);
       gl.activeTexture(gl.TEXTURE0); if (cast) gl.bindTexture(gl.TEXTURE_2D, frame.t); gl.uniform1i(ground.at.u_shade, 0);
-      gl.uniform2f(ground.at.u_size, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.uniform1f(ground.at.u_dark, cast ? Light.state().dark * Math.min(1, (map.getZoom() - 14.3) * 2) : 0); gl.uniform1f(ground.at.u_add, 0);
+      gl.uniform2f(ground.at.u_size, gl.drawingBufferWidth, gl.drawingBufferHeight); gl.uniform1f(ground.at.u_dark, cast ? strength() : 0); gl.uniform1f(ground.at.u_add, 0);
       // First darken the ground by the time of day and the shadows, then add the city's own light.
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ZERO, gl.SRC_COLOR, gl.ZERO, gl.ONE); gl.depthMask(false);
       gl.bindVertexArray(plane.vao); gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -440,7 +455,7 @@ const City = (() => {
     return null;
   }
 
-  return {load, pick, metres, place, start(m, tile, before) { map = m; readTile = tile; map.addLayer(layer, before); }, show, hide, on: () => on,
+  return {load, pick, cast: () => on && ready && frame && shadows() ? {t: frame.t, dark: strength()} : null, metres, place, start(m, tile, before) { map = m; readTile = tile; map.addLayer(layer, before); }, show, hide, on: () => on,
     select: id => { selected = id ?? -1; map.triggerRepaint(); },
     test: () => ({ready: ready && !active && !wanted.length && now.every(([t]) => t.ready), tiles: now.length, triangles: now.reduce((s, [t]) => s + (t.count || 0) / 3, 0), mb: Math.round([...tiles.values()].reduce((s, t) => s + (t.bytes || 0), 0) / 1e6)})};
 })();
