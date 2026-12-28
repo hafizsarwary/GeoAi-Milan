@@ -49,7 +49,7 @@ const Picture = (() => {
   }
 
   // ---- Take the 3D view, without labels, lines and vehicles ----
-  const HIDE = /^(site-|around$)/, EXTRA = ['lines', 'stops'], frames = n => new Promise(done => { const step = () => { if (n-- > 0) { map.once('render', step); map.triggerRepaint(); } else done(); }; step(); });
+  const HIDE = /^(site-|cafe-|around$)/, EXTRA = ['lines', 'stops'], frames = n => new Promise(done => { const step = () => { if (n-- > 0) { map.once('render', step); map.triggerRepaint(); } else done(); }; step(); });
   async function take(clean) {
     if (!clean) return new Promise(done => { map.once('render', () => done(crop())); map.triggerRepaint(); });
     const off = map.getStyle().layers.filter(l => (l.type === 'symbol' || HIDE.test(l.id) || EXTRA.includes(l.source)) && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);

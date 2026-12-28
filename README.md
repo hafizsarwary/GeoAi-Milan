@@ -153,6 +153,17 @@ are UTM 32N grid metres; on the ground they are about 0.04% longer. These are
 ideas, not real plans: no planning rules are checked. They are lost when the
 page is reloaded.
 
+## Café suitability
+**Check the area** on a site, or **Café areas** for the whole city. Scores come from
+[DAQIQ](https://github.com/hafizsarwary/DAQIQ), the master's thesis of Miguel Angel
+Avila Santos and Hafizullah Sarwary ([thesis](https://hdl.handle.net/10589/258137)).
+- 971 hexagons of about 10 ha. All scores and ranks are copied unchanged by
+  `pipeline/build_cafe.py`; nothing is calculated again in the app.
+- A site across several hexagons shows its share in each. Places without a score say so.
+- It is about cafés only and describes the area, not the building. The model learned
+  where cafés already are, so a high score does not predict success.
+- See `cafe.js`. The data keeps DAQIQ's MIT licence: `data/DAQIQ-LICENSE.txt`.
+
 ## Change, undo and save
 - **Edit:** click something you created, or press Edit in the list. Change its size,
   floors, height, roof, trees, turn or colour, or type how far to move it. **Move on

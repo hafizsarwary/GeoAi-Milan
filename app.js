@@ -103,6 +103,7 @@ const mark = (f, on) => { if (f.source === 'tree') { Trees.select(on ? f.id : nu
 const paintMark = (f, on) => f.source === 'mine' ? Scene.select(on ? f.id : null) : f.source === 'city' ? null : map.setFeatureState(f.source === 'dbt' ? {source: 'dbt', sourceLayer: 'dbt', id: f.id} : {source: f.source, id: f.id}, {selected: on});
 function show(f) {
   Create.still();
+  Cafe.clear();
   if (selected) mark(selected, false);
   selected = f ? {id: f.id, source: f.source} : null;
   const box = $('info');
@@ -188,7 +189,7 @@ async function start() {
     const before = addLayers(base, light);
     if (!map.getLayer('dbt')) { say('The buildings could not be shown. Please reload the page.', true); return; }
     say(base ? meta.units.toLocaleString('en') + ' building units from the city survey' : 'Background map unavailable. Showing the survey buildings only.', !base);
-    map.on('click', async e => { if (Site.busy() || Create.moving()) return; show(null); if (Transport.click(e, $('info'))) { $('info').scrollIntoView({block: 'nearest'}); return; } const hit = City.on() ? await City.pick(e.point) : null, f = City.on() && hit !== 'mine' ? hit : map.queryRenderedFeatures(e.point, {layers: City.on() ? ['mine'] : ['mine', 'dbt', 'cut']})[0]; if (f && f.source === 'mine') Create.open(f.id); show(f); if (f) $('info').scrollIntoView({block: 'nearest'}); });
+    map.on('click', async e => { if (Site.busy() || Create.moving()) return; show(null); if (Transport.click(e, $('info'))) { $('info').scrollIntoView({block: 'nearest'}); return; } const hit = City.on() ? await City.pick(e.point) : null, f = City.on() && hit !== 'mine' ? hit : map.queryRenderedFeatures(e.point, {layers: City.on() ? ['mine'] : ['mine', 'dbt', 'cut']})[0]; if (f && f.source === 'mine') Create.open(f.id); show(f); if (!f || f.source !== 'mine') Cafe.describe([e.lngLat.lng, e.lngLat.lat], $('info'), !!f); if (f || Cafe.on()) $('info').scrollIntoView({block: 'nearest'}); });
     ['dbt', 'mine'].forEach(l => map.on('mouseenter', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = 'pointer'; }));
     ['dbt', 'mine'].forEach(l => map.on('mouseleave', l, () => { if (!Site.busy()) map.getCanvas().style.cursor = ''; }));
     Search.start(map);
@@ -199,6 +200,7 @@ async function start() {
     Create.start(map, before);
     Design.start();
     Around.start(map, cityTile, before);
+    Cafe.start(map, before, say);
     Site.start(map, cityTile, before, officialColour(false), CREDIT, () => { Transport.drop(); show(null); });
     Work.start();
     $('real').disabled = false;
