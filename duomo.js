@@ -229,10 +229,10 @@ const Duomo = (() => {
 
   // ---- Drawing ----
   const VERTEX = `#version 300 es
-    layout(location=0) in vec3 a_pos; layout(location=1) in vec4 a_side; uniform mat4 u_matrix; out vec3 v_pos; flat out vec3 v_side; flat out float v_kind;
-    void main() { v_pos = a_pos; v_side = a_side.xyz / 127.0; v_kind = a_side.w; gl_Position = u_matrix * vec4(a_pos, 1.0); }`;
+    layout(location=0) in vec3 a_pos; layout(location=1) in vec4 a_side; uniform mat4 u_matrix; ${Shade.VERTEX} out vec3 v_pos; flat out vec3 v_side; flat out float v_kind;
+    void main() { v_pos = a_pos; v_sunpos = (u_light * vec4(a_pos, 1.0)).xyz; v_side = a_side.xyz / 127.0; v_kind = a_side.w; gl_Position = u_matrix * vec4(a_pos, 1.0); }`;
   const FRAGMENT = `#version 300 es
-    precision highp float; ${Light.GLSL}
+    precision highp float; ${Light.GLSL} ${Shade.GLSL}
     uniform float u_hot; uniform float u_town; in vec3 v_pos; flat in vec3 v_side; flat in float v_kind; out vec4 colour;
     float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
     float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
@@ -262,7 +262,7 @@ const Duomo = (() => {
           c *= 1.0 - 0.15 * band(y, 0.0, 0.03, py);
         }
       }
-      float light = 0.62 + 0.44 * max(0.0, dot(n, sun)) + 0.06 * n.z;
+      float light = 0.62 + 0.44 * max(0.0, dot(n, sun)) * (dot(n, sun) > 0.0 ? sunlit() : 1.0) + 0.06 * n.z;
       light *= mix(0.86, 1.0, smoothstep(0.0, 9.0, z));
       // At night the marble is lit from below and from its terraces.
       if (v_kind < 2.5 || v_kind > 5.5) glow = c * vec3(1.0, .88, .70) * (up > 0.7 ? 0.30 : 0.42 + 0.38 * exp(-z / 22.0)) ;
@@ -271,7 +271,7 @@ const Duomo = (() => {
       colour = vec4(c, 1.0);
     }`;
   const SHADE = [`#version 300 es
-    layout(location=0) in vec3 a_pos; uniform mat4 u_matrix; uniform vec2 u_shift; void main() { gl_Position = u_matrix * vec4(a_pos.xy + u_shift * a_pos.z, 0.0, 1.0); }`,
+    layout(location=0) in vec3 a_pos; uniform mat4 u_matrix; uniform vec2 u_shift; uniform float u_keep; void main() { gl_Position = u_matrix * vec4(a_pos.xy + u_shift * a_pos.z, a_pos.z * u_keep, 1.0); }`,
     '#version 300 es\nprecision mediump float; out vec4 colour; void main() { colour = vec4(1.0); }'];
 
   function upload() {
@@ -309,12 +309,12 @@ const Duomo = (() => {
   }
   function draw(m, selected) {
     const s = Light.state(), d = turned(s.dir);
-    gl.useProgram(program.p); Light.uniforms(gl, program.at);
+    gl.useProgram(program.p); Light.uniforms(gl, program.at); Shade.bind(program.at); gl.uniformMatrix4fv(program.at.u_light, false, Shade.place(place));
     gl.uniformMatrix4fv(program.at.u_matrix, false, place(m)); gl.uniform3f(program.at.u_sun, d[0], d[1], s.dir[2]); gl.uniform1f(program.at.u_hot, IDS.includes(selected) ? 1 : 0); gl.uniform1f(program.at.u_town, 1);
     gl.disable(gl.CULL_FACE); gl.frontFace(gl.CCW); gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, count); gl.bindVertexArray(null);
   }
-  function shade(m, shift) {
-    gl.useProgram(dark.p); gl.uniformMatrix4fv(dark.at.u_matrix, false, place(m)); gl.uniform2fv(dark.at.u_shift, turned(shift));
+  function shade(m, shift, keep = 0) {
+    gl.useProgram(dark.p); gl.uniformMatrix4fv(dark.at.u_matrix, false, place(m)); gl.uniform2fv(dark.at.u_shift, turned(shift)); gl.uniform1f(dark.at.u_keep, keep);
     gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, count); gl.bindVertexArray(null);
   }
   return {IDS, shown, draw, shade, hide: ids => { whole = !IDS.some(i => ids.has(i)); }, build, test: () => ({triangles: count / 3, spires, whole}),

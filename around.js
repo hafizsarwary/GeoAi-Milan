@@ -254,5 +254,6 @@ const Around = (() => {
     map.addLayer({id: 'around', type: 'line', source: 'around', paint: {'line-color': '#2a2622', 'line-width': 2, 'line-dasharray': [3, 2]}}, label);
     el('look').onclick = look;
   }
-  return {start, refresh, ensure, gap: lineGapSafe, get: () => site && site.around};
+  const city = async (z, x, y) => (await readTile({url: 'dbt://' + z + '/' + x + '/' + y})).data;
+  return {start, refresh, ensure, tiles: tilesNear, polygons, city, gap: lineGapSafe, get: () => site && site.around};
 })();

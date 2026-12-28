@@ -50,19 +50,19 @@ const Picture = (() => {
 
   // ---- Take the 3D view, without labels, lines and vehicles ----
   const HIDE = /^(site-|cafe-|around$)/, EXTRA = ['lines', 'stops'], frames = n => new Promise(done => { const step = () => { if (n-- > 0) { map.once('render', step); map.triggerRepaint(); } else done(); }; step(); });
-  async function take(clean) {
-    if (!clean) return new Promise(done => { map.once('render', () => done(crop())); map.triggerRepaint(); });
+  async function take(clean, whole) {
+    if (!clean) return new Promise(done => { map.once('render', () => done(crop(whole))); map.triggerRepaint(); });
     const off = map.getStyle().layers.filter(l => (l.type === 'symbol' || HIDE.test(l.id) || EXTRA.includes(l.source)) && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);
     if (map.getLayer('vehicles') && map.getLayoutProperty('vehicles', 'visibility') !== 'none') off.push('vehicles');
     off.forEach(id => map.setLayoutProperty(id, 'visibility', 'none'));
     try {
       await frames(2);
-      return await new Promise(done => { map.once('render', () => done(crop())); map.triggerRepaint(); });      // read in the same moment it is drawn
+      return await new Promise(done => { map.once('render', () => done(crop(whole))); map.triggerRepaint(); });      // read in the same moment it is drawn
     } finally { off.forEach(id => map.setLayoutProperty(id, 'visibility', 'visible')); }
   }
-  function crop() {                       // the part of the map that the panel does not cover
+  function crop(whole) {                       // the part of the map that the panel does not cover
     const c = map.getCanvas(), k = c.width / c.clientWidth, p = el('panel').getBoundingClientRect(), phone = p.width > c.clientWidth * 0.8;
-    const x = phone ? 0 : Math.round(p.right * k), y = phone ? Math.round(p.bottom * k) : 0, out = document.createElement('canvas');
+    const x = whole || phone ? 0 : Math.round(p.right * k), y = whole ? 0 : phone ? Math.round(p.bottom * k) : 0, out = document.createElement('canvas');
     out.width = c.width - x; out.height = c.height - y;
     out.getContext('2d').drawImage(c, x, y, out.width, out.height, 0, 0, out.width, out.height);
     return out;
@@ -153,5 +153,5 @@ const Picture = (() => {
     el('pictureslide').oninput = split;
     state();
   }
-  return {start, pair, back, test: {prompt, take, wait: () => wait}};
+  return {start, pair, back, take, test: {prompt, take, wait: () => wait}};
 })();

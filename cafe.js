@@ -118,5 +118,5 @@ const Cafe = (() => {
     el('cafelook').onclick = look;
     el('cafes').disabled = false; el('cafes').onclick = () => show(!on, say);
   }
-  return {start, refresh, describe, clear: () => { if (cells && on) pick(null); }, on: () => on, test: {parts, at, cells: () => cells, load}};
+  return {start, refresh, describe, score: async s => { await load(); return parts(s); }, clear: () => { if (cells && on) pick(null); }, on: () => on, test: {parts, at, cells: () => cells, load}};
 })();

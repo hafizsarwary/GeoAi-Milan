@@ -136,5 +136,5 @@ const Work = (() => {
     catch (e) { console.warn('Saved work:', e); try { localStorage.setItem(SLOT + '-old', saved); } catch (x) { /* no room */ } say('Your last work could not be opened.', true); }
     ready = true; buttons(); touch();
   }
-  return {start, touch, test: {clean, state: () => now, steps: () => [past.length, future.length]}};
+  return {start, touch, go, test: {clean, state: () => now, steps: () => [past.length, future.length]}};
 })();

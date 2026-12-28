@@ -142,6 +142,8 @@ const Site = (() => {
     Create.refresh(mode === 'idle' && site && site.found ? site : null);
     Around.refresh(mode === 'idle' && site && site.found ? site : null);
     Cafe.refresh(mode === 'idle' && site && site.found ? site : null);
+    Report.refresh(mode === 'idle' && site && site.found && Create.on(site).length ? site : null);
+    SunHours.refresh(mode === 'idle' && site && site.found ? site : null);
     el('design').hidden = !(mode === 'idle' && site && site.found);
     Design.refresh(mode === 'idle' && site && site.found ? site : null);
     if (!site) return;

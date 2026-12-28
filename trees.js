@@ -76,7 +76,7 @@ const Trees = (() => {
   const VERTEX = `#version 300 es
     layout(location=0) in vec4 a_ball; layout(location=1) in vec4 a_tree; layout(location=2) in vec4 a_kind; layout(location=3) in float a_id;
     uniform mat4 u_matrix; uniform float u_unit; uniform vec2 u_shift; uniform float u_selected;
-    out vec3 v_normal; out vec3 v_leaf; out float v_up; flat out vec4 v_kind; flat out float v_id; flat out float v_hot;
+    ${Shade.VERTEX} out vec3 v_normal; out vec3 v_leaf; out float v_up; flat out vec4 v_kind; flat out float v_id; flat out float v_hot;
     void main() {
       float h = a_tree.z * 0.01, r = a_tree.w * 0.005, shape = a_kind.x, seed = a_kind.z;
       vec3 p, n = a_ball.xyz;
@@ -99,11 +99,12 @@ const Trees = (() => {
       }
       float flatten = step(1e-6, abs(u_shift.x));
       v_normal = n; v_leaf = p + vec3(seed * 1.3, seed * 0.7, 0.0); v_kind = a_kind; v_id = a_id; v_hot = abs(a_id - u_selected) < 0.5 ? 1.0 : 0.0;
+      v_sunpos = (u_light * vec4(a_tree.xy + p.xy / u_unit, p.z, 1.0)).xyz;
       gl_Position = u_matrix * vec4(a_tree.xy + (p.xy + u_shift * p.z) / u_unit, p.z * (1.0 - flatten), 1.0);
     }`;
   const FRAGMENT = `#version 300 es
     precision highp float;
-    ${Light.GLSL} uniform vec3 u_eye; in vec3 v_normal; in vec3 v_leaf; in float v_up; flat in vec4 v_kind; flat in float v_id; flat in float v_hot; out vec4 colour;
+    ${Light.GLSL} ${Shade.GLSL} uniform vec3 u_eye; in vec3 v_normal; in vec3 v_leaf; in float v_up; flat in vec4 v_kind; flat in float v_id; flat in float v_hot; out vec4 colour;
     float hash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
     float noise(vec3 p) {
       vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -111,7 +112,7 @@ const Trees = (() => {
                  mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
     }
     void main() {
-      vec3 n = normalize(v_normal), c; float light = 0.62 + 0.42 * max(0.0, dot(n, u_sun)) + 0.10 * n.z;
+      vec3 n = normalize(v_normal), c; float light = 0.62 + 0.42 * max(0.0, dot(n, u_sun)) * mix(0.25, 1.0, sunlit()) + 0.10 * n.z;
       if (v_up < 0.0) c = vec3(.38, .32, .26);
       else {
         float fine = 1.0 - smoothstep(0.12, 0.5, fwidth(v_leaf.x) + fwidth(v_leaf.y)), leaves = mix(0.5, noise(v_leaf * 3.1), fine), clumps = noise(v_leaf * 1.1);
@@ -171,12 +172,15 @@ const Trees = (() => {
   }
   let active = 0, pending = 0;
 
-  function paint(p, shift, level) {
+  function paint(p, shift, level, light) {
     if (!ready || !list.length) return;
     gl.useProgram(p.p); gl.uniform2fv(p.at.u_shift, shift); Light.uniforms(gl, p.at);
     if (p.at.u_selected) gl.uniform1f(p.at.u_selected, selected);
+    Shade.bind(p.at);
     for (const {t, q, cells, eye} of list) {
-      gl.uniformMatrix4fv(p.at.u_matrix, false, q); gl.uniform1f(p.at.u_unit, t.unit / 65536);
+      const to = l => City.place(l, {z: Z, x: t.x, y: t.y, extent: 65536});
+      if (p.at.u_light) gl.uniformMatrix4fv(p.at.u_light, false, Shade.place(to));
+      gl.uniformMatrix4fv(p.at.u_matrix, false, light ? to(light) : q); gl.uniform1f(p.at.u_unit, t.unit / 65536);
       if (p.at.u_eye) gl.uniform3fv(p.at.u_eye, eye);
       gl.bindBuffer(gl.ARRAY_BUFFER, t.buffer);
       for (const [start, n, detail] of cells) {
@@ -240,7 +244,7 @@ const Trees = (() => {
   return {load, inside, hide, find, count, choose,
     start(m, context, compile) { map = m; gl = context; program = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); picker = compile(VERTEX, PICK); meshes = [0, 1, 2].map(ball); return [program, shade, picker]; },
     set ready(v) { ready = v; },
-    draw: () => paint(program, [0, 0], 2), shade: shift => paint(shade, shift, 1), pick: () => paint(picker, [0, 0], 1),
+    draw: () => paint(program, [0, 0], 2), shade: (shift, light) => paint(shade, shift, 1, light), sign: () => list.map(l => l.t.x + '/' + l.t.y + '/' + l.cells.length).join(), pick: () => paint(picker, [0, 0], 1),
     show: async yes => { if (yes) await load(); on = yes; map.triggerRepaint(); }, on: () => on,
     select: id => { selected = id ?? -1; map.triggerRepaint(); },
     test: () => ({ready: !on || (!!meta && !pending && !active), tiles: list.length, trees: list.reduce((s, l) => s + l.cells.reduce((a, c) => a + c[1], 0), 0), triangles: list.reduce((s, l) => s + l.cells.reduce((a, c) => a + c[1] * meshes[c[2]].count / 3, 0), 0)})};

@@ -131,6 +131,20 @@
     </form>
     <ul id="objects" aria-label="Created on this site"></ul>
   </section>
+  <section id="sun" hidden>
+    <h2>Sun for the neighbours</h2>
+    <p>How many hours of sun your design takes from the buildings around it.</p>
+    <div class="row"><button id="sunlook" type="button" aria-pressed="false">Measure the sun</button></div>
+    <p id="sunhint" role="status"></p>
+    <div id="suninfo"></div>
+  </section>
+  <section id="reportbox" hidden>
+    <h2>One-page report</h2>
+    <label for="reporttitle">Title</label>
+    <input id="reporttitle" maxlength="70" placeholder="Design study in Milan">
+    <div class="row"><button id="reportmake" type="button">Make the report</button></div>
+    <p id="reporthint" role="status"></p>
+  </section>
   <div class="row" id="saverow" hidden><button id="download">Download GeoJSON</button></div>
   <div class="row">
     <button id="tilt" aria-pressed="true">3D view</button>
@@ -160,6 +174,10 @@
   </ul>
   <section id="info" aria-live="polite"><p>Click a building to see its measurements.</p></section>
 </main>
+<section id="report" role="dialog" aria-labelledby="sheettitle" hidden>
+  <div class="row" id="reportbar"><button id="reportprint" type="button">Print or save as PDF</button><button id="reportclose" type="button">Close</button></div>
+  <article id="sheet"></article>
+</section>
 <dialog id="picturebox" aria-labelledby="picturetitle">
   <h2 id="picturetitle">AI picture</h2>
   <div id="pictureframe"><img id="picturenew" alt="Realistic picture made by AI from the 3D view"><img id="pictureold" alt="The 3D view"></div>
@@ -195,6 +213,7 @@
 <script src="cafe.js"></script>
 <script src="vendor/city-worker.js"></script>
 <script src="light.js"></script>
+<script src="shade.js"></script>
 <script src="trees.js"></script>
 <script src="duomo.js"></script>
 <script src="city.js"></script>
@@ -202,10 +221,12 @@
 <script src="reader.js"></script>
 <script src="ai.js"></script>
 <script src="create.js"></script>
+<script src="sunhours.js"></script>
 <script src="design.js"></script>
 <script src="work.js"></script>
 <script src="transport.js"></script>
 <script src="picture.js"></script>
+<script src="report.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

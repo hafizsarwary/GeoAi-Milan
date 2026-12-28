@@ -281,7 +281,7 @@ const Create = (() => {
     if (!n.plan) delete o.plan;
     Object.assign(o, n);
     if (o.ai) o.edited = true;
-    draw(); refresh(Site.get()); Design.refresh(Site.get()); Work.touch();
+    draw(); refresh(Site.get()); Design.refresh(Site.get()); SunHours.refresh(Site.get()); Work.touch();
   }
 
   // Moving with the mouse or a finger. The outline follows, and stops where it still fits.
@@ -473,5 +473,5 @@ const Create = (() => {
     el('floors').scrollIntoView({block: 'center'}); el('floors').focus({preventScroll: true});
   }
 
-  return {save, restore, still, moving: () => !!mover, apply, start, on, open, refresh, floorsFor, describe, removeFrom: site => { objects = objects.filter(o => o.site !== site); draw(); }, all: () => objects};
+  return {facts, redraw: draw, save, restore, still, moving: () => !!mover, apply, start, on, open, refresh, floorsFor, describe, removeFrom: site => { objects = objects.filter(o => o.site !== site); draw(); }, all: () => objects};
 })();

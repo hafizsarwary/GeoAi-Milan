@@ -43,7 +43,7 @@ const City = (() => {
 
   function free(t) { if (t.vao) { gl.deleteVertexArray(t.vao); gl.deleteBuffer(t.buffer); gl.deleteBuffer(t.elements); t.vao = null; } }
   function upload(t, m) {
-    free(t);
+    free(t); Shade.forget();
     t.vao = gl.createVertexArray(); t.buffer = gl.createBuffer(); t.elements = gl.createBuffer(); t.count = m.index.length; t.ready = true; t.bytes = m.data.length + m.index.length * 4;
     gl.bindVertexArray(t.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, t.buffer); gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STATIC_DRAW);
@@ -57,9 +57,11 @@ const City = (() => {
   const VERTEX = `#version 300 es
     layout(location=0) in vec2 a_pos; layout(location=1) in vec4 a_cm; layout(location=2) in float a_id; layout(location=3) in vec2 a_look; layout(location=4) in vec2 a_dir;
     uniform mat4 u_matrix; uniform float u_unit; uniform vec2 u_shift; uniform float u_selected; uniform float u_model;
-    out vec2 v_pos; out vec3 v_wall; flat out float v_top; flat out vec2 v_look; flat out vec2 v_dir; flat out float v_id; flat out float v_hot; uniform vec3 u_tile; out vec2 v_place;
+    uniform sampler2D u_tone; uniform float u_toned; flat out vec4 v_tone;
+    out vec2 v_pos; out vec3 v_wall; flat out float v_top; flat out vec2 v_look; flat out vec2 v_dir; flat out float v_id; flat out float v_hot; uniform vec3 u_tile; out vec2 v_place; ${Shade.VERTEX}
     void main() {
-      v_place = u_tile.xy + a_pos * u_tile.z;
+      v_sunpos = (u_light * vec4(a_pos, a_cm.x * 0.01, 1.0)).xyz;
+      v_place = u_tile.xy + a_pos * u_tile.z; int id = int(a_id + 0.5); v_tone = u_toned > 0.5 ? texelFetch(u_tone, ivec2(id % 512, id / 512), 0) : vec4(0.0);
       vec4 c = a_cm * 0.01;
       v_pos = a_pos; v_wall = vec3(c.y, c.x, c.z); v_top = c.w; v_look = a_look.x > 254.5 ? vec2(192.0, a_look.y) : a_look; v_dir = a_dir / 127.0; v_id = a_id; v_hot = abs(a_id - u_selected) < 0.5 ? 1.0 : 0.0;
       // u_shift is zero for the building itself, and flattens it along the sunlight for its shadow.
@@ -71,8 +73,8 @@ const City = (() => {
   const CLIP = 'uniform vec4 u_clip; in vec2 v_pos; void inTile() { if (v_pos.x < u_clip.x || v_pos.y < u_clip.y || v_pos.x >= u_clip.z || v_pos.y >= u_clip.w) discard; }';
   const FRAGMENT = `#version 300 es
     precision highp float; ${CLIP}
-    ${Light.GLSL} ${Light.FIELD} in vec2 v_place;
-    uniform float u_unit; in vec3 v_wall; flat in float v_top; flat in vec2 v_look; flat in vec2 v_dir; flat in float v_id; flat in float v_hot; out vec4 colour;
+    ${Light.GLSL} ${Light.FIELD} ${Shade.GLSL} in vec2 v_place;
+    uniform float u_unit; in vec3 v_wall; flat in float v_top; flat in vec2 v_look; flat in vec2 v_dir; flat in float v_id; flat in float v_hot; flat in vec4 v_tone; uniform float u_toned; out vec4 colour;
     float band(float x, float a, float b, float px) {
       float w = max(px, 1e-4) * 0.75, f = fract(x);
       return mix(smoothstep(a - w, a + w, f) * (1.0 - smoothstep(b - w, b + w, f)), b - a, smoothstep(0.35, 1.0, px));
@@ -115,10 +117,11 @@ const City = (() => {
             c = mix(c, vec3(.86) * (0.72 + 0.28 * step(f.y, 0.55)), step(0.86, h) * span(f.x, 0.3, 0.62, pa / 4.0) * span(f.y, 0.3, 0.66, pc / 4.0) * near);   // machines
           }
         }
+        light *= mix(0.68, 1.0, sunlit());
       } else {                                               // ---- walls
         float u = v_wall.x, v = v_wall.y, len = v_wall.z, pu = fwidth(u), pv = fwidth(v);
         vec3 n = vec3(v_dir, 0.0);
-        light = 0.70 + 0.36 * max(0.0, dot(n, u_sun));
+        light = 0.70 + 0.36 * max(0.0, dot(n, u_sun)) * (dot(n, u_sun) > 0.0 ? sunlit() : 1.0);
         c = type < 0.5 ? OLD[tone] : type < 1.5 ? NEW[tone] : type == 3.0 ? mix(vec3(.80, .79, .75), vec3(.62, .68, .70), r1) : type == 6.0 ? vec3(.80, .76, .69) : type == 2.0 ? vec3(.55, .60, .63) : mix(OLD[tone], vec3(.80, .78, .74), 0.45);
         c *= 0.95 + 0.08 * noise(vec2(u * 0.5, v * 0.25) + s);
         bool open = kind < 0.5;
@@ -201,6 +204,7 @@ const City = (() => {
         glow += c * vec3(1.0, .82, .56) * 0.50 * exp(-v / 5.0) * town;      // light from the street
         c *= mix(0.74, 1.0, smoothstep(0.0, 4.0, v));        // less light between the houses
       }
+      if (u_toned > 0.5) { float g = dot(c, vec3(0.3, 0.59, 0.11)); c = v_tone.a > 0.5 ? v_tone.rgb * (0.62 + 0.5 * g) : mix(vec3(g), vec3(0.86, 0.85, 0.82), 0.45); glow *= 0.3; }      // coloured by a result, the rest pale
       c = c * light * u_tint * mix(1.0, 0.75 + 0.5 * town, lamp) + glow * lamp * (0.6 + 0.4 * town);
       c = mix(c, vec3(.70, .17, .17) * max(light * u_tint, vec3(0.55)), 0.6 * v_hot);
       colour = vec4(c, 1.0);
@@ -300,14 +304,38 @@ const City = (() => {
     gl.useProgram(program.p);
     gl.uniform2fv(program.at.u_shift, shift); Light.uniforms(gl, program.at); gl.uniform1f(program.at.u_model, program !== picker && Duomo.shown() ? 1 : 0);
     if (program.at.u_selected) gl.uniform1f(program.at.u_selected, selected);
+    Shade.bind(program.at); toneBind(program.at);
     for (const [t, clip] of list) {
       if (!t.count) continue;
       gl.uniformMatrix4fv(program.at.u_matrix, false, place(m, t));
       gl.uniform1f(program.at.u_unit, metres(t.z, t.y, t.extent)); gl.uniform4fv(program.at.u_clip, clip);
+      if (program.at.u_light) gl.uniformMatrix4fv(program.at.u_light, false, Shade.place(l => place(l, t)));
       if (program.at.u_tile) { const n = 2 ** t.z, o = Light.place([t.x / n, t.y / n]); gl.uniform3f(program.at.u_tile, o[0], o[1], Light.N / n / t.extent); }
       gl.bindVertexArray(t.vao); gl.drawElements(gl.TRIANGLES, t.count, gl.UNSIGNED_INT, 0);
     }
     gl.bindVertexArray(null);
+  }
+
+  // Colours for single buildings, by number: a picture with one pixel for each.
+  let tones = null, toneTexture = null;
+  function tone(list) {
+    if (!list && !tones) return;
+    tones = list; Shade.forget();
+    if (gl && list) {
+      const d = new Uint8Array(512 * 512 * 4);
+      for (const [id, c] of list) d.set([1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).concat(255), id * 4);
+      if (!toneTexture) toneTexture = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, toneTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.activeTexture(gl.TEXTURE0);
+    }
+    map.triggerRepaint();
+  }
+  function toneBind(at) {
+    if (at.u_toned === undefined) return;
+    if (tones) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, toneTexture); gl.activeTexture(gl.TEXTURE0); }
+    if (at.u_tone) gl.uniform1i(at.u_tone, 3);
+    gl.uniform1f(at.u_toned, tones ? 1 : 0);
   }
 
   let now = [], sunward = [], ready = false, last = null, spot = null;
@@ -316,7 +344,7 @@ const City = (() => {
   const layer = {
     id: 'city', type: 'custom', renderingMode: '3d',
     onAdd(_, context) {
-      gl = context;
+      gl = context; Shade.start(map, gl);
       walls = compile(VERTEX, FRAGMENT); shade = compile(VERTEX, SHADE); ground = compile(...GROUND); picker = compile(VERTEX, PICK); planted = [...Trees.start(map, gl, compile), ...Duomo.start(map, gl, compile), ...Light.programs(compile)];
       plane = {vao: gl.createVertexArray(), buffer: gl.createBuffer()};
       gl.bindVertexArray(plane.vao); gl.bindBuffer(gl.ARRAY_BUFFER, plane.buffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
@@ -328,6 +356,12 @@ const City = (() => {
       Trees.choose(args.defaultProjectionData.mainMatrix);
       ready = [walls, shade, ground, picker, ...planted].map(finish).every(Boolean); Trees.ready = ready;
       if (!ready) { map.triggerRepaint(); return; }
+      const close = shadows() && map.getZoom() >= 15;
+      Shade.update(close, close && [[...now, ...sunward].map(([t]) => name(t.z, t.x, t.y)), Duomo.shown(), Scene.version(), Trees.on() && Trees.sign()].join(), l => {
+        paint(shade, l, [...now, ...sunward], [0, 0]);
+        if (Duomo.shown()) Duomo.shade(l, [0, 0], 1);
+        Trees.shade([0, 0], l); Scene.shade(l, [0, 0], 1);
+      });
       if (!shadows()) return;
       const w = Math.ceil(gl.drawingBufferWidth / 2), h = Math.ceil(gl.drawingBufferHeight / 2);
       if (!frame) { frame = {f: gl.createFramebuffer(), t: gl.createTexture()}; }
@@ -459,7 +493,7 @@ const City = (() => {
     return null;
   }
 
-  return {load, pick, cast: () => on && ready && frame && shadows() ? {t: frame.t, dark: strength()} : null, metres, place, start(m, tile, before) { map = m; readTile = tile; map.addLayer(layer, before); }, show, hide, on: () => on,
+  return {load, pick, tone, cast: () => on && ready && frame && shadows() ? {t: frame.t, dark: strength()} : null, metres, place, start(m, tile, before) { map = m; readTile = tile; map.addLayer(layer, before); }, show, hide, on: () => on,
     select: id => { selected = id ?? -1; map.triggerRepaint(); },
     test: () => ({ready: ready && !active && !wanted.length && now.every(([t]) => t.ready), tiles: now.length, triangles: now.reduce((s, [t]) => s + (t.count || 0) / 3, 0), mb: Math.round([...tiles.values()].reduce((s, t) => s + (t.bytes || 0), 0) / 1e6)})};
 })();

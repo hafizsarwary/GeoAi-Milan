@@ -3,12 +3,13 @@
 A free, open-source 3D map of Milan. The goal: draw a border, describe a
 building, park or warehouse, and see it there in 3D.
 
-**Now (step 11):** 237,410 real building units, all of Milan, a search for
+**Now:** 237,410 real building units, all of Milan, a search for
 addresses and coordinates, a tool to draw and measure a site, and a text box
 or form that puts a detailed building, park or warehouse on it, and a day of
 public transport. It also measures what surrounds a site.
 Buildings have a realistic look, without photos, and 248,253 public trees stand
-in their real places. It suggests designs for a site, free or with an AI.
+in their real places. It suggests designs for a site, free or with an AI, counts the sun that
+a design takes from its neighbours, and puts the results in a one-page report.
 
 ## Run
 Open `index.html` in a recent browser. The background map needs internet.
@@ -26,8 +27,9 @@ colours show heights. Phones start with the survey view, which is lighter.
 - **Shadows:** direction and length are calculated from the surveyed heights and the
   real sun of 9 December. Compared with a separate calculation (pvlib) around the
   Duomo at seven hours, 98.8 to 99.9% of the ground is the same; the rest is almost
-  all at the edges. The ground is taken as flat. Shadows fall on the ground and on
-  created parks, not on walls and roofs, and their darkness is chosen by the app.
+  all at the edges. The ground is taken as flat. From close by, shadows also fall on
+  walls, roofs, trees and created objects (`shade.js`); that check covers the ground only.
+  Their darkness is chosen by the app.
 - **The Duomo** has its own model in `duomo.js`. From the city survey: its place,
   outline, buttresses and the heights of roofs, dome and piers. The outline overlaps
   the survey by 97%, and 90% of the roof area is within 1 m of its height. The
@@ -150,8 +152,27 @@ Windows, doors and trees are illustrations, not a design.
 
 **Download GeoJSON** saves everything you created, with sizes in metres. Sizes
 are UTM 32N grid metres; on the ground they are about 0.04% longer. These are
-ideas, not real plans: no planning rules are checked. They are lost when the
-page is reloaded.
+ideas, not real plans: no planning rules are checked.
+
+## Sun for the neighbours
+**Measure the sun** counts the hours of direct sun on the surveyed buildings around a
+site, before and after the design, on 21 December, 21 March and 21 June.
+- **Method** (`sunhours.js`): points every 3 m on the outside walls, one sun position
+  every 10 minutes, sun at least 5° high. Buildings up to 700 m away are checked.
+  The hours of a building part are the average of its points.
+- **Colours** show parts that lose or gain 10 minutes or more. Parts with less than
+  50 m² of outside wall are coloured, but not counted or listed.
+- **Check:** 210 wall points of one test site, 154 of them with a change, were
+  calculated again with other tools (pvlib and shapely on the original survey). 98.7% of
+  the values agree within 10 minutes; the largest difference is 40 minutes.
+- **Limits:** flat ground, clear sky, no trees, no reflected light, and no buildings
+  outside Milan's survey. Good for an early idea, not an official sunlight study.
+
+## One-page report
+**Make the report** puts on one page: the view before and after, sizes, surroundings,
+sun for the neighbours and café suitability, with sources and limits. The numbers are
+the app's own. **Print or save as PDF** uses the browser's print window; nothing is sent
+anywhere. See `report.js`.
 
 ## Café suitability
 **Check the area** on a site, or **Café areas** for the whole city. Scores come from
